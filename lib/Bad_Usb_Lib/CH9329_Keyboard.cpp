@@ -171,6 +171,10 @@ size_t CH9329_Keyboard_::write(uint8_t c) {
 }
 
 size_t CH9329_Keyboard_::write(const uint8_t *buffer, size_t size) {
+    if (!buffer) return 0;
+    for (size_t i = 0; i < size; ++i) {
+        if (buffer[i] >= 0x80) return 0; // Text is ASCII; special keys use press()/write(uint8_t).
+    }
     size_t n = 0;
     while (size--) {
         if (*buffer != '\r') {

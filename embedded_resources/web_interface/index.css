@@ -1,6 +1,6 @@
 :root {
-  --color: #ff3ec8;
-  --background: #242424;
+  --color: #ff7900;
+  --background: #000000;
   --light-color: color-mix(in srgb, var(--color) 20%, gray 20%);
 }
 * {
@@ -582,3 +582,16 @@ svg > path {
     width: 64px;
   }
 }
+
+/* Arabic interface; paths, code and directional controls retain their natural order. */
+html[dir="rtl"] body, html[dir="rtl"] button, html[dir="rtl"] input, html[dir="rtl"] label, html[dir="rtl"] span, html[dir="rtl"] div, html[dir="rtl"] th { font-family: Tahoma, "Segoe UI", Arial, sans-serif; }
+.current-path, .breadcrumb, .dialog.navigator canvas, .navigator-buttons, .dialog.editor .file-content, .dialog.editor .line-numbers, input[type="password"], input[name="username"] { direction:ltr; unicode-bidi:isolate; }
+.col-name, .editor-file-name, .upload-name { unicode-bidi:plaintext; overflow-wrap:anywhere; }
+.col-name, .editor-file-name, .upload-name, .col-size { direction:ltr; unicode-bidi:isolate; }
+html[dir="rtl"] body * { font-family: Tahoma, "Segoe UI", Arial, sans-serif; }
+html[dir="rtl"] .file-content, html[dir="rtl"] .line-numbers { font-family:Consolas, monospace; }
+body { font-size:14px; }
+.btn-action { min-height:30px; }
+.dialog.navigator .navigator-canvas { direction:ltr; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible { outline:2px solid var(--color); outline-offset:3px; }
+@media(max-width:600px) { .header { flex-wrap:wrap; gap:8px; } .header .left-part, .header .right-part { flex-wrap:wrap; gap:6px; } .dialog { max-width:calc(100vw - 20px); } .current-path { overflow-wrap:anywhere; } }

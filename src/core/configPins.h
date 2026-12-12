@@ -277,7 +277,8 @@ public:
     // Operations
     /////////////////////////////////////////////////////////////////////////////////////
     void createFile();
-    void saveFile();
+    bool saveFile();
+    bool lastSaveSucceeded() const { return _lastSaveSucceeded; }
     void fromFile(bool checkFS = true);
     void loadFile(JsonDocument &jsonDoc, bool checkFS = true);
     void factoryReset();
@@ -294,12 +295,12 @@ public:
     void setLoRaPins(SPIPins value);
     void setW5500Pins(SPIPins value);
 #endif
-    void setSpiPins(SPIPins value);
-    void setI2CPins(I2CPins value);
-    void setUARTPins(UARTPins value);
-    void validateSpiPins(SPIPins value);
-    void validateI2CPins(I2CPins value);
-    void validateUARTPins(UARTPins value);
+    void setSpiPins(SPIPins &value);
+    void setI2CPins(I2CPins &value);
+    void setUARTPins(UARTPins &value);
+    void validateSpiPins(SPIPins &value);
+    void validateI2CPins(I2CPins &value);
+    void validateUARTPins(UARTPins &value);
 
     // Screen Rotation
     void setRotation(int value);
@@ -340,6 +341,9 @@ public:
     void validateSpeakerPins(SpeakerPins &value);
     void validateMicPins(MicPins &value);
     void validateBuzzerPin();
+
+private:
+    bool _lastSaveSucceeded = true;
 };
 
 // Generic wiring as applied by _setup_gpio(), captured by setup_gpio() (main.cpp) before

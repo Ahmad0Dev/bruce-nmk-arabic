@@ -11,11 +11,13 @@
 #include "rf_scan.h"
 #include <ArduinoJson.h>
 #include <algorithm>
+#include <cerrno>
 #include <climits>
+#include <cstdlib>
 #include <initializer_list>
 #include <map>
 #include <memory>
-#include <sstream>
+#include "core/ascii_stream.h"
 
 namespace {
 struct Entry {
@@ -31,10 +33,10 @@ struct Entry {
     size_t bytes() const { return metadataBytes() + rawData().length(); }
 };
 String field(const String &text, const char *name) {
-    std::istringstream lines(text.c_str());
+    bruce_ascii::Reader lines(text.c_str());
     std::string line;
     const std::string prefix = std::string(name) + ":";
-    while (std::getline(lines, line))
+    while (bruce_ascii::getline(lines, line))
         if (line.compare(0, prefix.size(), prefix) == 0) {
             String value = line.substr(prefix.size()).c_str();
             value.trim();
@@ -43,12 +45,12 @@ String field(const String &text, const char *name) {
     return "";
 }
 String setField(const String &text, const char *name, const String &value) {
-    std::istringstream lines(text.c_str());
+    bruce_ascii::Reader lines(text.c_str());
     std::string line;
     String result;
     bool found = false;
     const std::string prefix = std::string(name) + ":";
-    while (std::getline(lines, line)) {
+    while (bruce_ascii::getline(lines, line)) {
         if (line.compare(0, prefix.size(), prefix) == 0) {
             if (!found) result += String(name) + ": " + value + "\n";
             found = true;
@@ -340,17 +342,24 @@ class ProtoPirate {
             displayError("No RAW waveform", true);
             return;
         }
-        std::istringstream lines(raw.c_str());
+        bruce_ascii::Reader lines(raw.c_str());
         std::string line;
         uint64_t total = 0;
         unsigned count = 0, high = 0, low = 0;
         int smallest = INT_MAX, largest = 0;
         std::map<int, unsigned> bins;
-        while (std::getline(lines, line)) {
+        while (bruce_ascii::getline(lines, line)) {
             if (line.compare(0, 9, "RAW_Data:") && line.compare(0, 9, "Data_RAW:")) continue;
-            std::istringstream values(line.substr(9));
-            long long pulse;
-            while (values >> pulse) {
+            bruce_ascii::Reader values(line.substr(9));
+            std::string token;
+            while (values >> token) {
+                errno = 0;
+                char *end = nullptr;
+                const long long pulse = strtoll(token.c_str(), &end, 10);
+                if (errno || end == token.c_str() || *end) {
+                    displayError("Malformed RAW data", true);
+                    return;
+                }
                 if (!pulse || pulse < -1000000 || pulse > 1000000 || count >= 16384) {
                     displayError("Invalid RAW durations", true);
                     return;
@@ -364,10 +373,6 @@ class ProtoPirate {
                 largest = std::max(largest, duration);
                 int bucket = ((duration + 25) / 50) * 50;
                 if (bins.count(bucket) || bins.size() < 128) bins[bucket]++;
-            }
-            if (!values.eof()) {
-                displayError("Malformed RAW data", true);
-                return;
             }
         }
         if (!count) {

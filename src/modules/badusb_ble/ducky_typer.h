@@ -40,8 +40,8 @@ void ducky_keyboard(HIDInterface *&hid, bool ble = false);
 // Send media commands through BLE or USB HID
 void MediaCommands(HIDInterface *hid, bool ble = false);
 
-DuckyCommandLookup *findDuckyCommand(const char *cmd);
-DuckyCombination *findDuckyCombination(const char *cmd);
+const DuckyCommandLookup *findDuckyCommand(const char *cmd);
+const DuckyCombination *findDuckyCombination(const char *cmd);
 
 void sendAltChar(HIDInterface *hid, uint8_t charCode);
 void sendAltString(HIDInterface *hid, const String &text);

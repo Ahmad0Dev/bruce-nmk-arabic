@@ -84,12 +84,15 @@ uint32_t hexColorCallback(cmd *c) {
 
 uint32_t clockCallback(cmd *c) {
 #if defined(HAS_RTC)
-    updateTimeStr(_rtc.getTimeStruct());
-    serialDevice->printf("\nCurrent time: %s", timeStr);
+    const struct tm now = _rtc.getTimeStruct();
 #else
-    updateTimeStr(rtc.getTimeStruct());
-    serialDevice->printf("\nCurrent time: %s", timeStr);
+    const struct tm now = rtc.getTimeStruct();
 #endif
+    // Snapshot into a local buffer: the UI updates the shared timeStr too.
+    char currentTime[24] = {};
+    strftime(currentTime, sizeof(currentTime), bruceConfig.clock24hr ? "%H:%M:%S" : "%I:%M:%S %p", &now);
+    serialDevice->print("Current time: ");
+    serialDevice->println(currentTime);
     return true;
 }
 

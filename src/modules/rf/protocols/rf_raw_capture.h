@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: AGPL-3.0-or-later
 #pragma once
-#include <sstream>
+#include "core/ascii_stream.h"
 #include <string>
 #include <vector>
 
@@ -8,7 +8,7 @@ namespace rf_capture {
 // Serialize the capture itself, without repeat detection or timing quantization.
 // Flipper RAW files allow at most 512 signed durations on each RAW_Data line.
 inline std::string rawLines(const std::vector<int> &durations) {
-    std::ostringstream out;
+    bruce_ascii::Writer out;
     size_t count = 0;
     for (int duration : durations) {
         if (!duration) continue;

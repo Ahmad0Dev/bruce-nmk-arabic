@@ -84,11 +84,12 @@ std::vector<uint8_t> Ndef::urlNdefAbbrv(std::string url) {
         "urn:nfc:"
     };
 
-    std::vector<uint8_t> ndefMessage;
+    // URI records always begin with an identifier, including unabridged/empty URIs.
+    std::vector<uint8_t> ndefMessage(1, 0x00);
 
     for (size_t i = 0; i < abbrv_table.size(); ++i) {
         if (url.find(abbrv_table[i]) == 0) {
-            ndefMessage.push_back(static_cast<uint8_t>(i + 1));
+            ndefMessage[0] = static_cast<uint8_t>(i + 1);
             url = url.substr(abbrv_table[i].length());
             break;
         }

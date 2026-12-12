@@ -17,6 +17,7 @@
 #include <ELECHOUSE_CC1101_SRC_DRV.h>
 #include <globals.h>
 #include <nvs.h>
+#include <driver/gpio.h>
 #if defined(HAS_RESISTIVE_TOUCH)
 #include <CYD28_TouchscreenR.h>
 #endif
@@ -864,9 +865,10 @@ void setClock() {
 #endif
 #endif
 
+    bool useNtp = bruceConfig.automaticTimeUpdateViaNTP;
     options = {
-        {"Via NTP Set Timezone",                                                 [&]() { bruceConfig.setAutomaticTimeUpdateViaNTP(true); } },
-        {"Set Time Manually",                                                    [&]() { bruceConfig.setAutomaticTimeUpdateViaNTP(false); }},
+        {"Via NTP Set Timezone",                                                 [&]() { useNtp = true; } },
+        {"Set Time Manually",                                                    [&]() { useNtp = false; }},
         {("Daylight Savings " + String(bruceConfig.dst ? "On" : "Off")).c_str(),
          [&]() {
              bruceConfig.setDST(!bruceConfig.dst);
@@ -880,11 +882,11 @@ void setClock() {
     };
 
     addOptionToMainMenu();
-    loopOptions(options);
+    if (loopOptions(options) < 0) return;
 
     if (returnToMenu) return;
 
-    if (bruceConfig.automaticTimeUpdateViaNTP) {
+    if (useNtp) {
         if (!wifiConnected) wifiConnectMenu();
 
         options.clear();
@@ -971,9 +973,10 @@ void setClock() {
 
         addOptionToMainMenu();
 
-        loopOptions(options, idx);
+        if (loopOptions(options, idx) < 0 || returnToMenu) return;
 
         updateClockTimezone();
+        if (timeClient.isTimeSet()) bruceConfig.setAutomaticTimeUpdateViaNTP(true);
 
     } else {
         int hr, mn, am = 0; // Initialize am to default value
@@ -985,6 +988,7 @@ void setClock() {
 
         hr = loopOptions(options, MENU_TYPE_SUBMENU, "Set Hour");
         options.clear();
+        if (hr < 0) return;
 
         for (int i = 0; i < 60; i++) {
             String tmp = String(i < 10 ? "0" : "") + String(i);
@@ -993,13 +997,14 @@ void setClock() {
 
         mn = loopOptions(options, MENU_TYPE_SUBMENU, "Set Minute");
         options.clear();
+        if (mn < 0) return;
 
         options = {
             {"AM", [&]() { am = 0; } },
             {"PM", [&]() { am = 12; }},
         };
 
-        loopOptions(options);
+        if (loopOptions(options) < 0) return;
 
 #if defined(HAS_RTC)
         TimeStruct.Hours = hr + am;
@@ -1020,13 +1025,19 @@ void setClock() {
         struct timeval tv = {.tv_sec = epoch};
         settimeofday(&tv, nullptr);
 #else
-        rtc.setTime(0, mn, hr + am, 20, 06, CURRENT_YEAR); // send me a gift, @Pirata!
+        // Changing the time must not replace the current calendar date.
         struct tm t = rtc.getTimeStruct();
+        t.tm_sec = 0;
+        t.tm_min = mn;
+        t.tm_hour = hr + am;
+        t.tm_isdst = -1;
         time_t epoch = mktime(&t);
+        rtc.setTime(epoch);
         struct timeval tv = {.tv_sec = epoch};
         settimeofday(&tv, nullptr);
 #endif
         clock_set = true;
+        bruceConfig.setAutomaticTimeUpdateViaNTP(false);
     }
 }
 
@@ -1079,14 +1090,18 @@ void runClockLoop(bool showMenuHint) {
             // "OK to show menu" hint management
             if (hintVisible && (millis() - hintStartTime < 5000)) {
                 tft.setTextSize(FP);
-                tft.drawCentreString("OK to show menu", tftWidth / 2, tftHeight / 2 + 25, 1);
+                drawUiString(
+                    bruceConfig.arabicUI ? "اضغط الزر لعرض القائمة" : "OK to show menu",
+                    BORDER_PAD_X + 1, tftHeight / 2 + 25,
+                    tftWidth - 2 * BORDER_PAD_X - 2, 1
+                );
             } else if (hintVisible && (millis() - hintStartTime >= 5000)) {
                 // Clear hint after 5 seconds
                 tft.fillRect(
                     BORDER_PAD_X + 1,
                     tftHeight / 2 + 20,
                     tftWidth - 2 * BORDER_PAD_X - 2,
-                    20,
+                    26,
                     bruceConfig.bgColor
                 );
                 hintVisible = false;
@@ -1309,13 +1324,25 @@ void setStartupApp() {
         if (bruceConfig.startupApp == appName) idx = index;
 
         options.push_back({appName.c_str(), [=]() {
-                               bruceConfig.setStartupApp(appName);
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
                                if (appName == "JS Interpreter") {
-                                   options = getScriptsOptionsList("", true);
-                                   loopOptions(options, MENU_TYPE_SUBMENU, "Startup Script");
+                                   int scriptIndex = 0;
+                                   returnToMenu = false;
+                                   while (!returnToMenu) {
+                                       auto scripts = getScriptsOptionsList("", true);
+                                       if (scripts.empty()) {
+                                           displayWarning("No scripts found", true);
+                                           break;
+                                       }
+                                       scriptIndex = loopOptions(
+                                           scripts, MENU_TYPE_SUBMENU, "Startup Script", scriptIndex
+                                       );
+                                       if (scriptIndex < 0) break;
+                                   }
+                                   return;
                                }
 #endif
+                               bruceConfig.setStartupApp(appName);
                            }});
     }
 
@@ -1545,6 +1572,17 @@ void setMacAddressMenu() {
 **  Function: setSPIPins
 **  Main Menu to manually set SPI Pins
 **********************************************************************/
+static bool selectConfigurationPin(gpio_num_t current, gpio_num_t &selected) {
+    std::vector<Option> choices;
+    int currentIndex = 0;
+    for (int pin = -1; pin < GPIO_NUM_MAX; ++pin) {
+        if (pin >= 0 && !GPIO_IS_VALID_GPIO(pin)) continue;
+        if (pin == current) currentIndex = choices.size();
+        choices.emplace_back(String(pin), [pin, &selected]() { selected = static_cast<gpio_num_t>(pin); });
+    }
+    return loopOptions(choices, currentIndex) >= 0;
+}
+
 void setSPIPinsMenu(BruceConfigPins::SPIPins &value) {
     uint8_t opt = 0;
     bool changed = false;
@@ -1562,7 +1600,8 @@ RELOAD:
         {"Main Menu", [&]() { opt = 0; }},
     };
 
-    loopOptions(options);
+    opt = 0;
+    if (loopOptions(options) < 0) return;
     if (opt == 0) return;
     else if (opt == 7) {
         if (changed) {
@@ -1579,12 +1618,7 @@ RELOAD:
         else if (opt == 4) index = points.cs + 1;
         else if (opt == 5) index = points.io0 + 1;
         else if (opt == 6) index = points.io2 + 1;
-        for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-            String tmp = String(i);
-            options.push_back({tmp.c_str(), [i, &sel]() { sel = (gpio_num_t)i; }});
-        }
-        loopOptions(options, index);
-        options.clear();
+        if (!selectConfigurationPin(static_cast<gpio_num_t>(index - 1), sel)) goto RELOAD;
         if (opt == 1) points.sck = sel;
         else if (opt == 2) points.miso = sel;
         else if (opt == 3) points.mosi = sel;
@@ -1613,7 +1647,8 @@ RELOAD:
         {"Main Menu", [&]() { opt = 0; }},
     };
 
-    loopOptions(options);
+    opt = 0;
+    if (loopOptions(options) < 0) return;
     if (opt == 0) return;
     else if (opt == 7) {
         if (changed) {
@@ -1626,12 +1661,7 @@ RELOAD:
         int index = 0;
         if (opt == 1) index = points.rx + 1;
         else if (opt == 2) index = points.tx + 1;
-        for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-            String tmp = String(i);
-            options.push_back({tmp.c_str(), [i, &sel]() { sel = (gpio_num_t)i; }});
-        }
-        loopOptions(options, index);
-        options.clear();
+        if (!selectConfigurationPin(static_cast<gpio_num_t>(index - 1), sel)) goto RELOAD;
         if (opt == 1) points.rx = sel;
         else if (opt == 2) points.tx = sel;
         changed = true;
@@ -1665,7 +1695,8 @@ RELOAD:
         {"Main Menu", [&]() { opt = 0; }},
     };
 
-    loopOptions(options);
+    opt = 0;
+    if (loopOptions(options) < 0) return;
     if (opt == 0) return;
     else if (opt == 7) {
         if (changed) {
@@ -1678,12 +1709,7 @@ RELOAD:
         int index = 0;
         if (opt == 1) index = points.sda + 1;
         else if (opt == 2) index = points.scl + 1;
-        for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-            String tmp = String(i);
-            options.push_back({tmp.c_str(), [i, &sel]() { sel = (gpio_num_t)i; }});
-        }
-        loopOptions(options, index);
-        options.clear();
+        if (!selectConfigurationPin(static_cast<gpio_num_t>(index - 1), sel)) goto RELOAD;
         if (opt == 1) points.sda = sel;
         else if (opt == 2) points.scl = sel;
         changed = true;
@@ -1710,7 +1736,8 @@ RELOAD:
         {"Main Menu", [&]() { opt = 0; }},
     };
 
-    loopOptions(options);
+    opt = 0;
+    if (loopOptions(options) < 0) return;
     if (opt == 0) return;
     else if (opt == 7) {
         if (changed) {
@@ -1725,12 +1752,7 @@ RELOAD:
         else if (opt == 2) index = points.ws + 1;
         else if (opt == 3) index = points.dout + 1;
         else if (opt == 4) index = points.mclk + 1;
-        for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-            String tmp = String(i);
-            options.push_back({tmp.c_str(), [i, &sel]() { sel = (gpio_num_t)i; }});
-        }
-        loopOptions(options, index);
-        options.clear();
+        if (!selectConfigurationPin(static_cast<gpio_num_t>(index - 1), sel)) goto RELOAD;
         if (opt == 1) points.bclk = sel;
         else if (opt == 2) points.ws = sel;
         else if (opt == 3) points.dout = sel;
@@ -1764,7 +1786,8 @@ RELOAD:
         };
     }
 
-    loopOptions(options);
+    opt = 0;
+    if (loopOptions(options) < 0) return;
     if (opt == 0) return;
     else if (opt == 7) {
         if (changed) {
@@ -1777,9 +1800,10 @@ RELOAD:
             {"I2S MSB",     [&]() { points.type = MIC_TYPE_I2S_MSB; }    },
             {"I2S Philips", [&]() { points.type = MIC_TYPE_I2S_PHILIPS; }},
         };
-        loopOptions(options, points.type);
+        const int previousType = points.type;
+        const int selectedType = loopOptions(options, points.type);
         options.clear();
-        changed = true;
+        changed = changed || (selectedType >= 0 && points.type != previousType);
         goto RELOAD;
     } else {
         options = {};
@@ -1788,12 +1812,7 @@ RELOAD:
         if (opt == 2) index = points.clk + 1;
         else if (opt == 3) index = points.ws + 1;
         else if (opt == 4) index = points.data + 1;
-        for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-            String tmp = String(i);
-            options.push_back({tmp.c_str(), [i, &sel]() { sel = (gpio_num_t)i; }});
-        }
-        loopOptions(options, index);
-        options.clear();
+        if (!selectConfigurationPin(static_cast<gpio_num_t>(index - 1), sel)) goto RELOAD;
         if (opt == 2) points.clk = sel;
         else if (opt == 3) points.ws = sel;
         else if (opt == 4) points.data = sel;
@@ -1808,15 +1827,9 @@ RELOAD:
 **  -1 disables the buzzer.
 **********************************************************************/
 void setBuzzerPinMenu() {
-    options = {};
-    int sel = bruceConfigPins.buzzer;
-    for (int8_t i = -1; i <= GPIO_NUM_MAX; i++) {
-        String tmp = String(i);
-        options.push_back({tmp.c_str(), [i, &sel]() { sel = i; }});
-    }
-    loopOptions(options, bruceConfigPins.buzzer + 1);
-    options.clear();
-    bruceConfigPins.setBuzzerPin(sel);
+    gpio_num_t selected = static_cast<gpio_num_t>(bruceConfigPins.buzzer);
+    if (!selectConfigurationPin(selected, selected)) return;
+    if (selected != bruceConfigPins.buzzer) bruceConfigPins.setBuzzerPin(selected);
 }
 
 /*********************************************************************
@@ -1824,26 +1837,16 @@ void setBuzzerPinMenu() {
 **  Menu to change Theme
 **********************************************************************/
 void setTheme() {
-    FS *fs = &LittleFS;
+    FS *fs = nullptr;
     options = {
         {"Little FS", [&]() { fs = &LittleFS; }},
         {"Default",
          [&]() {
-             bruceConfig.removeTheme();
-             bruceConfig.themePath = "";
-             bruceConfig.theme.fs = 0;
-             bruceConfig.secColor = DEFAULT_SECCOLOR;
-             bruceConfig.bgColor = TFT_BLACK;
-             bruceConfig.setUiColor(DEFAULT_PRICOLOR);
+             bruceConfig.useDefaultTheme();
 #ifdef HAS_RGB_LED
-             bruceConfig.ledBright = 50;
-             bruceConfig.ledColor = 0x960064;
-             bruceConfig.ledEffect = 0;
-             bruceConfig.ledEffectSpeed = 5;
-             bruceConfig.ledEffectDirection = 1;
              ledSetup();
 #endif
-             bruceConfig.saveFile();
+             if (!bruceConfig.saveFile()) displayError("Failed to save config", true);
              fs = nullptr;
          }                                     },
         {"Main Menu", [&]() { fs = nullptr; }  }
@@ -1851,17 +1854,17 @@ void setTheme() {
     if (setupSdCard()) {
         options.insert(options.begin(), {"SD Card", [&]() { fs = &SD; }});
     }
-    loopOptions(options);
-    if (fs == nullptr) return;
+    if (loopOptions(options) < 0 || fs == nullptr) return;
 
     String filepath = loopSD(*fs, true, "JSON");
+    if (filepath.isEmpty()) return;
     if (bruceConfig.openThemeFile(fs, filepath, true)) {
         bruceConfig.themePath = filepath;
         if (fs == &LittleFS) bruceConfig.theme.fs = 1;
         else if (fs == &SD) bruceConfig.theme.fs = 2;
         else bruceConfig.theme.fs = 0;
 
-        bruceConfig.saveFile();
+        if (!bruceConfig.saveFile()) displayError("Failed to save config", true);
     }
 }
 #if !defined(LITE_VERSION)
@@ -1892,69 +1895,141 @@ void enableBLEAPI() {
 }
 
 bool appStoreInstalled() {
-    FS *fs;
-    if (!getFsStorage(fs)) {
-        log_i("Fail getting filesystem");
-        return false;
-    }
-
-    return fs->exists("/BruceJS/Tools/App Store.bin");
+    const char *target = "/BruceJS/Tools/App Store.bin";
+    const char *backup = "/BruceJS/Tools/App Store.bin.bak";
+    auto installed = [&](FS &fs) {
+        // Recover an interrupted rename before reporting whether the installed app is available.
+        if (!fs.exists(target) && fs.exists(backup)) fs.rename(backup, target);
+        return fs.exists(target);
+    };
+    const bool internal = installed(LittleFS);
+    const bool external = sdcardMounted && installed(SD);
+    return internal || external;
 }
 
 #include <HTTPClient.h>
-void installAppStoreJS() {
+#include <WiFiClientSecure.h>
+#include <mbedtls/sha256.h>
+#include <memory>
+#include "appstore_ca.h"
+#if !defined(DISABLE_INTERPRETER)
+extern "C" {
+#include <mquickjs.h>
+}
+#endif
 
-    if (!WiFi.isConnected()) { wifiConnectMenu(WIFI_STA); }
+void installAppStoreJS() {
+#if defined(DISABLE_INTERPRETER)
+    displayWarning("JS Interpreter is unavailable", true);
+    return;
+#else
+    if (!WiFi.isConnected()) wifiConnectMenu(WIFI_STA);
     if (!WiFi.isConnected()) {
         displayWarning("WiFi not connected", true);
         return;
     }
-
     FS *fs;
-    if (!getFsStorage(fs)) {
-        log_i("Fail getting filesystem");
+    if (!getFsStorage(fs)) return;
+    if ((!fs->exists("/BruceJS") && !fs->mkdir("/BruceJS")) ||
+        (!fs->exists("/BruceJS/Tools") && !fs->mkdir("/BruceJS/Tools"))) {
+        displayWarning("Failed to create /BruceJS/Tools directory", true);
         return;
     }
 
-    if (!fs->exists("/BruceJS")) {
-        if (!fs->mkdir("/BruceJS")) {
-            displayWarning("Failed to create /BruceJS directory", true);
-            return;
-        }
-    }
-
-    if (!fs->exists("/BruceJS/Tools")) {
-        if (!fs->mkdir("/BruceJS/Tools")) {
-            displayWarning("Failed to create /BruceJS/Tools directory", true);
-            return;
-        }
-    }
-
+    WiFiClientSecure client;
+    client.setCACert(APPSTORE_ROOT_CA); // fail closed on certificate/hostname/time validation errors
     HTTPClient http;
-    http.begin("http://appstore.bruce.computer/service/appstorebin/");
-    int httpCode = http.GET();
-    if (httpCode != 200) {
-        http.end();
+    http.setTimeout(15000);
+    if (!http.begin(client, "https://appstore.bruce.computer/service/appstorebin/")) {
         displayWarning("Failed to download App Store", true);
         return;
     }
+    const char *headers[] = {"Content-Type", "X-Checksum-SHA256", "X-SHA256"};
+    http.collectHeaders(headers, 3);
+    http.addHeader("Accept-Encoding", "identity");
+    const int code = http.GET();
+    const int expected = http.getSize();
+    String expectedHash = http.header("X-Checksum-SHA256");
+    if (expectedHash.isEmpty()) expectedHash = http.header("X-SHA256");
+    expectedHash.trim();
+    expectedHash.toLowerCase();
+    if (code != HTTP_CODE_OK || expected <= 0 || expected > 1024 * 1024 ||
+        (!expectedHash.isEmpty() && expectedHash.length() != 64)) {
+        http.end();
+        displayWarning("Invalid App Store response", true);
+        return;
+    }
+    uint8_t *allocated = psramFound() ? static_cast<uint8_t *>(ps_malloc(expected)) : nullptr;
+    if (!allocated) allocated = static_cast<uint8_t *>(malloc(expected));
+    std::unique_ptr<uint8_t, decltype(&free)> payload(allocated, free);
+    if (!payload) {
+        http.end();
+        displayWarning("Not enough memory", true);
+        return;
+    }
+    const size_t received = http.getStreamPtr()->readBytes(payload.get(), expected);
+    http.end();
+    if (received != static_cast<size_t>(expected) || !JS_IsBytecode(payload.get(), received)) {
+        displayWarning("Incomplete or invalid App Store download", true);
+        return;
+    }
+    uint8_t originalDigest[32];
+    if (mbedtls_sha256(payload.get(), received, originalDigest, 0) != 0) {
+        displayWarning("App Store validation failed", true);
+        return;
+    }
+    char digestText[65];
+    for (size_t i = 0; i < sizeof(originalDigest); ++i) snprintf(digestText + i * 2, 3, "%02x", originalDigest[i]);
+    if (!expectedHash.isEmpty() && expectedHash != digestText) {
+        displayWarning("App Store validation failed", true);
+        return;
+    }
 
-    File file = fs->open("/BruceJS/Tools/App Store.bin", FILE_WRITE);
-    if (!file) {
+    const String target = "/BruceJS/Tools/App Store.bin";
+    const String temporary = target + ".part";
+    const String backup = target + ".bak";
+    if (!fs->exists(target) && fs->exists(backup) && !fs->rename(backup, target)) {
         displayWarning("Failed to save App Store", true);
         return;
     }
-    file.print(http.getString());
-    http.end();
-    file.close();
-
-    // Check for old App Store.js and delete if found
-    if (fs->exists("/BruceJS/Tools/App Store.js")) {
-        fs->remove("/BruceJS/Tools/App Store.js");
+    File file = fs->open(temporary, FILE_WRITE);
+    bool valid = static_cast<bool>(file);
+    if (valid) {
+        valid = file.write(payload.get(), received) == received;
+        file.flush();
+        valid = valid && file.size() == received;
+        file.close();
     }
-
+    if (valid) {
+        file = fs->open(temporary, FILE_READ);
+        valid = file && file.size() == received && file.read(payload.get(), received) == received;
+        file.close();
+        uint8_t storedDigest[32];
+        valid = valid && mbedtls_sha256(payload.get(), received, storedDigest, 0) == 0 &&
+                memcmp(originalDigest, storedDigest, sizeof(originalDigest)) == 0;
+    }
+    if (!valid) {
+        fs->remove(temporary);
+        displayWarning("Failed to save App Store", true);
+        return;
+    }
+    // Preserve the previous installed program until the complete new file has passed readback.
+    bool committed = fs->rename(temporary, target);
+    if (!committed && fs->exists(target)) {
+        if ((!fs->exists(backup) || fs->remove(backup)) && fs->rename(target, backup)) {
+            committed = fs->rename(temporary, target);
+            if (!committed) fs->rename(backup, target);
+        }
+    }
+    if (!committed) {
+        displayWarning("Failed to save App Store", true);
+        return;
+    }
+    fs->remove(backup);
+    fs->remove("/BruceJS/Tools/App Store.js");
     displaySuccess("App Store installed", true);
-    displaySuccess("Goto JS Interpreter -> Tools -> App Store", true);
+    displaySuccess("Open Scripts -> /BruceJS -> Tools -> App Store", true);
+#endif
 }
 #endif
 

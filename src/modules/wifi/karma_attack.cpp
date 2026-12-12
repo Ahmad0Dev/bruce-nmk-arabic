@@ -3004,7 +3004,8 @@ void karma_setup() {
                               y += rowStep;
                               tft.print("Progress: " + broadcastAttack.getProgressString());
                               tft.setCursor(BORDER_PAD_X, tftHeight - BORDER_PAD_X - LH * FP);
-                              tft.print("Sel: Back");
+                              drawUiString("Sel: Back", BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H,
+                                           tftWidth - 2 * BORDER_PAD_X, 0);
                               while (!check(SelPress) && !check(EscPress)) delay(50);
                           }},
                          {"Set Speed",
@@ -3205,7 +3206,8 @@ void karma_setup() {
                                   "Status: " + String(broadcastAttack.isActive() ? "ACTIVE" : "INACTIVE")
                               );
                               tft.setCursor(BORDER_PAD_X, tftHeight - BORDER_PAD_X - LH * FP);
-                              tft.print("Sel: Back");
+                              drawUiString("Sel: Back", BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H,
+                                           tftWidth - 2 * BORDER_PAD_X, 0);
                               while (!check(SelPress) && !check(EscPress)) {
                                   if (check(PrevPress)) break;
                                   delay(50);

@@ -11,7 +11,7 @@
 #include <cerrno>
 #include <climits>
 #include <map>
-#include <sstream>
+#include "core/ascii_stream.h"
 #include <string>
 #include <esp_heap_caps.h>
 #if !defined(LITE_VERSION)
@@ -57,10 +57,10 @@ bool parse(
     };
     if (!input || strnlen(input, maxInput + 1) > maxInput)
         return reject("SubGhz file exceeds import size limit");
-    std::istringstream stream(input);
+    bruce_ascii::Reader stream(input);
     std::string line;
     uint64_t total = 0;
-    while (std::getline(stream, line)) {
+    while (bruce_ascii::getline(stream, line)) {
         line = trim(line);
         if (line.empty() || line[0] == '#') continue;
         // Older Bruce captures omitted the colon in this one header field.
@@ -76,7 +76,7 @@ bool parse(
         if (key.empty() || key.size() > 128 || fields.size() >= 256) return false;
         if (key == "RAW_Data" || key == "Data_RAW") {
             if (!pulses) continue;
-            std::istringstream values(value);
+            bruce_ascii::Reader values(value);
             std::string token;
             while (values >> token) {
                 errno = 0;
@@ -164,7 +164,7 @@ bool nativeFields(const Fields &f, RfCodes &out) {
     return true;
 }
 String rawFile(const std::vector<int> &pulses, uint32_t frequency, const String &preset) {
-    std::ostringstream text;
+    bruce_ascii::Writer text;
     text << "Filetype: Flipper SubGhz RAW File\nVersion: 1\nFrequency: " << frequency
          << "\nPreset: " << preset.c_str() << "\nProtocol: RAW\n";
     for (size_t i = 0; i < pulses.size(); i++) {
@@ -272,7 +272,7 @@ String rf_protocol_serialize(const RfCodes &code) {
     snprintf(seed, sizeof(seed), "%08lX", (unsigned long)code.seed);
     snprintf(fix, sizeof(fix), "%08lX", (unsigned long)code.fix);
     snprintf(hop, sizeof(hop), "%08lX", (unsigned long)code.hop);
-    std::ostringstream out;
+    bruce_ascii::Writer out;
     out << "Filetype: Flipper SubGhz Key File\nVersion: 1\nFrequency: " << code.frequency
         << "\nPreset: " << code.preset.c_str()
         << "\nProtocol: " << rf_flipper_protocol_name(code.protocol).c_str() << "\nBit: " << code.Bit

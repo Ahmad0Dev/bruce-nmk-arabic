@@ -3,6 +3,8 @@
 #include "scrollableTextArea.h"
 #include <Preferences.h>
 #include <globals.h>
+#include <freertos/semphr.h>
+#include <new>
 
 /*********************************************************************
 **  Function: backToMenu
@@ -44,6 +46,7 @@ int getBattery() {
 void updateClockTimezone() {
     timeClient.begin();
     timeClient.update();
+    if (!timeClient.isTimeSet()) return;
 
     timeClient.setTimeOffset(bruceConfig.tmz * 3600);
 
@@ -273,23 +276,111 @@ void touchHeatMap(struct BruceTouchPoint t) {
 
 #endif
 
-String getOptionsJSON() {
-    String menutype = "regular_menu";
-    if (menuOptionType == 0) menutype = "main_menu";
-    else if (menuOptionType == 1) menutype = "sub_menu";
+struct RemoteMenuScope::State {
+    struct Entry { String label; bool enabled; };
+    std::vector<Entry> entries;
+    String title;
+    uint8_t type;
+    int index;
+    int requested = -1;
+};
 
-    String response = "{\"width\":" + String(tftWidth) + ", \"height\":" + String(tftHeight) +
-                      ",\"menu\":\"" + menutype + "\",\"menu_title\":\"" + menuOptionLabel +
-                      "\", \"options\":[";
-    int i = 0;
-    int sel = 0;
-    for (auto opt : options) {
-        response += "{\"n\":" + String(i) + ",\"label\":\"" + opt.label + "\"}";
-        if (opt.hovered) sel = i;
-        i++;
-        if (i < options.size()) response += ",";
+namespace {
+RemoteMenuScope::State *activeRemoteMenu = nullptr;
+SemaphoreHandle_t remoteMenuMutex() {
+    static StaticSemaphore_t storage;
+    static SemaphoreHandle_t handle = xSemaphoreCreateMutexStatic(&storage);
+    return handle;
+}
+struct RemoteMenuLock {
+    RemoteMenuLock() { xSemaphoreTake(remoteMenuMutex(), portMAX_DELAY); }
+    ~RemoteMenuLock() { xSemaphoreGive(remoteMenuMutex()); }
+};
+}
+
+RemoteMenuScope::RemoteMenuScope(
+    const std::vector<Option> &items, uint8_t type, const char *title, int index
+) {
+    _state = new (std::nothrow) State;
+    if (!_state) return;
+    _state->entries.reserve(items.size());
+    for (const auto &item : items) _state->entries.push_back({item.label, item.enabled});
+    _state->title = title ? title : "";
+    _state->type = type;
+    _state->index = index;
+    RemoteMenuLock lock;
+    activeRemoteMenu = _state;
+}
+
+RemoteMenuScope::~RemoteMenuScope() {
+    suspend();
+    delete _state;
+}
+
+void RemoteMenuScope::suspend() {
+    RemoteMenuLock lock;
+    if (activeRemoteMenu == _state) activeRemoteMenu = nullptr;
+    if (_state) _state->requested = -1;
+}
+
+void RemoteMenuScope::updateIndex(int index) {
+    RemoteMenuLock lock;
+    if (_state && activeRemoteMenu == _state && index >= 0 && index < _state->entries.size())
+        _state->index = index;
+}
+
+int RemoteMenuScope::takeSelection() {
+    RemoteMenuLock lock;
+    if (!_state || activeRemoteMenu != _state) return -1;
+    int chosen = _state->requested;
+    _state->requested = -1;
+    return chosen;
+}
+
+bool requestRemoteMenuOption(int index, String *label) {
+    RemoteMenuLock lock;
+    if (!activeRemoteMenu || index < 0 || index >= activeRemoteMenu->entries.size() ||
+        !activeRemoteMenu->entries[index].enabled) return false;
+    if (label) *label = activeRemoteMenu->entries[index].label;
+    activeRemoteMenu->requested = index;
+    return true;
+}
+
+String getOptionsListText() {
+    RemoteMenuLock lock;
+    if (!activeRemoteMenu) return "No active menu\n";
+    String result = "\nActual Menu: " + activeRemoteMenu->title + "\nOptions available:\n";
+    for (size_t i = 0; i < activeRemoteMenu->entries.size(); ++i) {
+        const auto &entry = activeRemoteMenu->entries[i];
+        result += String(static_cast<int>(i) == activeRemoteMenu->index ? ">" : " ") + String(i) +
+                  " - " + entry.label + (entry.enabled ? "\n" : " (disabled)\n");
     }
-    response += "], \"active\":" + String(sel) + "}";
+    return result;
+}
+
+String getOptionsJSON() {
+    JsonDocument document;
+    document["width"] = tftWidth;
+    document["height"] = tftHeight;
+    JsonArray entries = document["options"].to<JsonArray>();
+    {
+        RemoteMenuLock lock;
+        document["menu"] = !activeRemoteMenu ? "custom_screen" :
+                           activeRemoteMenu->type == 0 ? "main_menu" :
+                           activeRemoteMenu->type == 1 ? "sub_menu" : "regular_menu";
+        document["menu_title"] = activeRemoteMenu ? activeRemoteMenu->title : String("");
+        document["active"] = activeRemoteMenu ? activeRemoteMenu->index : -1;
+        if (activeRemoteMenu) {
+            for (size_t i = 0; i < activeRemoteMenu->entries.size(); ++i) {
+                JsonObject item = entries.add<JsonObject>();
+                item["n"] = i;
+                item["label"] = activeRemoteMenu->entries[i].label;
+                item["enabled"] = activeRemoteMenu->entries[i].enabled;
+            }
+        }
+    }
+    String response;
+    serializeJson(document, response); // escapes quotes, backslashes, controls and UTF-8 labels correctly
     return response;
 }
 

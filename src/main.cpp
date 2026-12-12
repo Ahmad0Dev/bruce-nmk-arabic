@@ -583,7 +583,7 @@ void loop() {
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
     if (interpreter_state > 0) {
         vTaskDelay(pdMS_TO_TICKS(10));
-        interpreter_state = 2;
+        if (interpreter_state > 0) interpreter_state = 2;
         Serial.println("Entering interpreter...");
         while (interpreter_state > 0) { vTaskDelay(pdMS_TO_TICKS(500)); }
         if (interpreter_state == 0) {
@@ -591,7 +591,10 @@ void loop() {
         } else {
             Serial.println("Exiting interpreter...");
         }
-        if (interpreter_state == -1) { interpreterTaskHandler = NULL; }
+        // The interpreter owns its handle until its context and error screen are released.
+        while (interpreter_state < 0 && interpreterTaskHandler != NULL) {
+            vTaskDelay(pdMS_TO_TICKS(10));
+        }
         previousMillis = millis(); // ensure that will not dim screen when get back to menu
     }
 #endif

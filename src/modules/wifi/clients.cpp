@@ -13,6 +13,7 @@
 #include "core/wifi/wifi_common.h"
 #include <Arduino.h>
 #include <errno.h>
+#include <fcntl.h>
 #include <esp_event.h>
 #include <esp_system.h>
 #include <esp_wifi.h>
@@ -983,6 +984,31 @@ SSH_EXIT:
     vTaskDelete(nullptr);
 }
 
+static bool connectTelnetSocket(int sock, const struct sockaddr_in &address) {
+    int flags = fcntl(sock, F_GETFL, 0);
+    if (flags < 0 || fcntl(sock, F_SETFL, flags | O_NONBLOCK) < 0) return false;
+    bool connected = connect(sock, (const struct sockaddr *)&address, sizeof(address)) == 0;
+    uint32_t started = millis();
+    if (!connected && errno == EINPROGRESS) {
+        while (!isStopRequested() && millis() - started < 5000) {
+            fd_set writable;
+            FD_ZERO(&writable);
+            FD_SET(sock, &writable);
+            struct timeval wait = {.tv_sec = 0, .tv_usec = 100000};
+            int ready = select(sock + 1, nullptr, &writable, nullptr, &wait);
+            if (ready < 0) break;
+            if (ready > 0) {
+                int error = 0;
+                socklen_t length = sizeof(error);
+                connected = getsockopt(sock, SOL_SOCKET, SO_ERROR, &error, &length) == 0 && error == 0;
+                break;
+            }
+        }
+    }
+    bool restored = fcntl(sock, F_SETFL, flags) == 0;
+    return connected && restored && !isStopRequested();
+}
+
 void telnetWorkerTask(void *pvParameters) {
     std::unique_ptr<char[]> buffer(new char[CLIENT_IO_BUFFER_SIZE]);
     struct sockaddr_in dest_addr = {};
@@ -1006,8 +1032,9 @@ void telnetWorkerTask(void *pvParameters) {
     }
 
     setsockopt(telnetSock, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout));
+    setsockopt(telnetSock, SOL_SOCKET, SO_SNDTIMEO, &timeout, sizeof(timeout));
 
-    if (connect(telnetSock, (struct sockaddr *)&dest_addr, sizeof(dest_addr)) != 0) {
+    if (!connectTelnetSocket(telnetSock, dest_addr)) {
         markSessionClosed("Socket connection failed.", true);
         goto TELNET_EXIT;
     }

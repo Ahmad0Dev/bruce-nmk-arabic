@@ -84,7 +84,9 @@ uint32_t md5Callback(cmd *c) {
     FS *fs;
     if (!getFsStorage(fs) || !(*fs).exists(filepath)) return false;
 
-    serialDevice->println(md5File(*fs, filepath));
+    String checksum=md5File(*fs,filepath);
+    if (checksum.isEmpty()) { serialDevice->println("ERR: File could not be read completely"); return false; }
+    serialDevice->println(checksum);
     return true;
 }
 
@@ -102,7 +104,9 @@ uint32_t crc32Callback(cmd *c) {
     FS *fs;
     if (!getFsStorage(fs) || !(*fs).exists(filepath)) return false;
 
-    serialDevice->println(crc32File(*fs, filepath));
+    String checksum=crc32File(*fs,filepath);
+    if (checksum.isEmpty()) { serialDevice->println("ERR: File could not be read completely"); return false; }
+    serialDevice->println(checksum);
     return true;
 }
 

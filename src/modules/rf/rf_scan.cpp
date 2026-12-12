@@ -11,7 +11,7 @@
 #include "rf_send.h"
 #include "protocols/rf_protocol_engine.h"
 #include <globals.h>
-#include <sstream>
+#include "core/ascii_stream.h"
 
 #define RF_M5_SCAN_COOLDOWN_MS 500
 #define RF_M5_SCAN_DUPLICATE_MS 1500
@@ -952,7 +952,7 @@ void display_signal_data(RfCodes received, bool headless) {
         return;
     }
     std::string txt = received.data.c_str();
-    std::stringstream ss(txt);
+    bruce_ascii::Reader ss(txt);
     std::string palavra;
     int transitions = 0;
     char hexString[64];

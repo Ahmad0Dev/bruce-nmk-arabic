@@ -1,4 +1,5 @@
 #include "mykeyboard.h"
+#include "arabic.h"
 #include "core/utils.h"
 #include "core/wifi/webInterface.h"
 #include "modules/ir/TV-B-Gone.h"
@@ -21,7 +22,7 @@ int max_FP_size = tftWidth / (LW)-2;
 // QWERTY KEYSET
 const int qwerty_keyboard_width = 12;
 const int qwerty_keyboard_height = 4;
-char qwerty_keyset[qwerty_keyboard_height][qwerty_keyboard_width][2] = {
+const uint16_t qwerty_keyset[qwerty_keyboard_height][qwerty_keyboard_width][2] = {
     //  4 lines, with 12 characters, capital and lowercase
     {{'1', '!'},
      {'2', '@'},
@@ -76,19 +77,19 @@ char qwerty_keyset[qwerty_keyboard_height][qwerty_keyboard_width][2] = {
 // AZERTY KEYSET (French)
 const int azerty_keyboard_width = 12;
 const int azerty_keyboard_height = 4;
-char azerty_keyset[azerty_keyboard_height][azerty_keyboard_width][2] = {
+const uint16_t azerty_keyset[azerty_keyboard_height][azerty_keyboard_width][2] = {
     // Row 1: numbers / symbols
     {{'1', '&'},
-     {'2', '\xc3'}, // é
+     {'2', 0x00E9}, // é
      {'3', '"'},
      {'4', '\''},
      {'5', '('},
      {'6', '-'},
-     {'7', '\xe8'}, // è
+     {'7', 0x00E8}, // è
      {'8', '_'},
-     {'9', '\xe7'}, // ç
-     {'0', '\xe0'}, // à
-     {')', '\xb0'},
+     {'9', 0x00E7}, // ç
+     {'0', 0x00E0}, // à
+     {')', 0x00B0},
      {'=', '+'}                      },
     // Row 2: AZERTY row
     {{'a', 'A'},
@@ -101,8 +102,8 @@ char azerty_keyset[azerty_keyboard_height][azerty_keyboard_width][2] = {
      {'i', 'I'},
      {'o', 'O'},
      {'p', 'P'},
-     {'.', '\xa8'},                                       // . / ¨
-     {'$', '\xa3'}}, // $ / £
+     {'.', 0x00A8},                                       // . / ¨
+     {'$', 0x00A3}}, // $ / £
     // Row 3: QSDFGH row
     {{'q', 'Q'},
      {'s', 'S'},
@@ -114,8 +115,8 @@ char azerty_keyset[azerty_keyboard_height][azerty_keyboard_width][2] = {
      {'k', 'K'},
      {'l', 'L'},
      {'m', 'M'},
-     {'\xf9', '%'},                                       // ù / %
-     {'*', '\xb5'}}, // * / µ
+     {0x00F9, '%'},                                       // ù / %
+     {'*', 0x00B5}}, // * / µ
     // Row 4: WXCVBN row
     {{'<', '>'},
      {'w', 'W'},
@@ -127,18 +128,18 @@ char azerty_keyset[azerty_keyboard_height][azerty_keyboard_width][2] = {
      {',', '?'},
      {';', '.'},
      {':', '/'},
-     {'!', '\xa7'},                                       // ! / §
+     {'!', 0x00A7},                                       // ! / §
      {'-', '_'}   }
 };
 
 // QWERTZ KEYSET (German)
 const int qwertz_keyboard_width = 12;
 const int qwertz_keyboard_height = 4;
-char qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
+const uint16_t qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
     // Row 1
     {{'1', '!'},
      {'2', '"'},
-     {'3', '\xa7'}, // §
+     {'3', 0x00A7}, // §
      {'4', '$'},
      {'5', '%'},
      {'6', '&'},
@@ -146,7 +147,7 @@ char qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
      {'8', '('},
      {'9', ')'},
      {'0', '='},
-     {'\xdf', '?'},                          // ß / ?
+     {0x00DF, '?'},                          // ß / ?
      {'\'', '`'}                         },
     // Row 2: QWERTZ row
     {{'q', 'Q'},
@@ -159,7 +160,7 @@ char qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
      {'i', 'I'},
      {'o', 'O'},
      {'p', 'P'},
-     {'\xfc', '\xdc'},                       // ü / Ü
+     {0x00FC, 0x00DC},                       // ü / Ü
      {'+', '*'}                       },
     // Row 3: ASDF row
     {{'a', 'A'},
@@ -171,8 +172,8 @@ char qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
      {'j', 'J'},
      {'k', 'K'},
      {'l', 'L'},
-     {'\xf6', '\xd6'}, // ö / Ö
-     {'\xe4', '\xc4'}, // ä / Ä
+     {0x00F6, 0x00D6}, // ö / Ö
+     {0x00E4, 0x00C4}, // ä / Ä
      {'#', '\''}},
     // Row 4: YXCVBN row
     {{'<', '>'},
@@ -189,10 +190,23 @@ char qwertz_keyset[qwertz_keyboard_height][qwertz_keyboard_width][2] = {
      {'/', '/'}                                             }
 };
 
+// Arabic letters with an English alternate layer, so mixed filenames and passwords can be entered.
+// Keys contain Unicode code points; encoding occurs only when appending to the byte-limited value.
+const uint16_t arabic_keyset[4][12][2] = {
+    {{'1','!'}, {'2','@'}, {'3','#'}, {'4','$'}, {'5','%'}, {'6','^'},
+     {'7','&'}, {'8','*'}, {'9','('}, {'0',')'}, {'-','_'}, {'=','+'}},
+    {{0x0636,'q'}, {0x0635,'w'}, {0x062B,'e'}, {0x0642,'r'}, {0x0641,'t'}, {0x063A,'y'},
+     {0x0639,'u'}, {0x0647,'i'}, {0x062E,'o'}, {0x062D,'p'}, {0x062C,'['}, {0x062F,']'}},
+    {{0x0634,'a'}, {0x0633,'s'}, {0x064A,'d'}, {0x0628,'f'}, {0x0644,'g'}, {0x0627,'h'},
+     {0x062A,'j'}, {0x0646,'k'}, {0x0645,'l'}, {0x0643,';'}, {0x0637,'\''}, {0x0630,'\\'}},
+    {{0x0626,'z'}, {0x0621,'x'}, {0x0624,'c'}, {0x0631,'v'}, {0x0649,'b'}, {0x0629,'n'},
+     {0x0648,'m'}, {0x0632,','}, {0x0638,'.'}, {0x0623,'/'}, {0x0625,'?'}, {0x0622,':'}}
+};
+
 // HEX KEYSET
 const int hex_keyboard_width = 4;
 const int hex_keyboard_height = 4;
-char hex_keyset[hex_keyboard_height][hex_keyboard_width][2] = {
+const uint16_t hex_keyset[hex_keyboard_height][hex_keyboard_width][2] = {
     {{'0', '0'}, {'1', '1'}, {'2', '2'}, {'3', '3'}},
     {{'4', '4'}, {'5', '5'}, {'6', '6'}, {'7', '7'}},
     {{'8', '8'}, {'9', '9'}, {'A', 'a'}, {'B', 'b'}},
@@ -202,7 +216,7 @@ char hex_keyset[hex_keyboard_height][hex_keyboard_width][2] = {
 // NUMBERS ONLY KEYSET
 const int numpad_keyboard_width = 4;
 const int numpad_keyboard_height = 3;
-char numpad_keyset[numpad_keyboard_height][numpad_keyboard_width][2] = {
+const uint16_t numpad_keyset[numpad_keyboard_height][numpad_keyboard_width][2] = {
     // 3 lines, with 4 characters each:
     {{'1', '1'}, {'2', '2'}, {'3', '3'}, {'\0', '\0'}},
     {{'4', '4'}, {'5', '5'}, {'6', '6'}, {'.', '.'}  },
@@ -217,8 +231,8 @@ struct box_t {
     int h;
     std::uint16_t color;
     int touch_id = -1;
-    char key;
-    char key_sh;
+    uint16_t key;
+    uint16_t key_sh;
 
     void clear(void) {
         for (int i = 0; i < 8; ++i) { tft.fillRect(x, y, w, h, bruceConfig.bgColor); }
@@ -228,7 +242,10 @@ struct box_t {
         for (int i = 0; i < ie; ++i) {
             tft.drawRect(x, y, w, h, color);
             tft.setTextColor(color);
-            tft.drawString(String(key), x + w / 2 - FM * LW / 2, y + h / 2 - FM * LH / 2);
+            char encoded[5];
+            arUtf8Encode(key, encoded);
+            if (key > 127) arDrawLine(encoded, x, y + (h - AR_LINE_H) / 2, w, 1, color, bruceConfig.bgColor);
+            else tft.drawString(encoded, x + w / 2 - FM * LW / 2, y + h / 2 - FM * LH / 2);
         }
     }
     bool contain(int x, int y) {
@@ -363,39 +380,20 @@ bool handleDelete(String &current_text, int &cursor_x, int &cursor_y) {
     if (current_text.length() == 0) return false;
 
     // remove from string
-    current_text.remove(current_text.length() - 1);
-    // delete from screen:
-    int fontSize = FM;
-    if (current_text.length() > max_FP_size) {
-        tft.setTextSize(FP);
-        fontSize = FP;
-    } else tft.setTextSize(FM);
-    tft.setCursor((cursor_x - fontSize * LW), cursor_y);
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.print(" ");
-    tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), 0x5AAB);
-    tft.setCursor(cursor_x - fontSize * LW, cursor_y);
-    cursor_x = tft.getCursorX();
-    cursor_y = tft.getCursorY();
+    current_text.remove(arUtf8LastCluster(current_text.c_str()));
+    // Redraw the shaped value: erasing one fixed-width cell is not valid for joined Arabic letters.
     return true;
 }
 
 /// Handles adding a character to the text string
 bool handleCharacterAdd(
-    String &current_text, char character, int &cursor_x, int &cursor_y, const int max_size, bool mask_input
+    String &current_text, uint16_t character, int &cursor_x, int &cursor_y, const int max_size, bool mask_input
 ) {
-    if (current_text.length() >= max_size) return false;
-
-    current_text += character;
-    if (current_text.length() != (max_FP_size + 1)) {
-        if (mask_input) {
-            tft.print("*");
-        } else {
-            tft.print(character);
-        }
-    }
-    cursor_x = tft.getCursorX();
-    cursor_y = tft.getCursorY();
+    char encoded[5];
+    size_t bytes = arUtf8Encode(character, encoded);
+    if (!character || max_size < 0 || current_text.length() + bytes > (size_t)max_size) return false;
+    current_text += encoded;
+    // The caller redraws the complete value; incremental byte rendering breaks shaping and masking.
     return true;
 }
 
@@ -412,7 +410,7 @@ enum KeyboardAction { KEYBOARD_CONTINUE, KEYBOARD_OK, KEYBOARD_CANCEL, KEYBOARD_
 /// Handles keyboard selection logic for regular keyboard
 KeyboardAction handleKeyboardSelection(
     int &x, int &y, String &current_text, bool &caps, bool &direction, int &cursor_x, int &cursor_y,
-    const int max_size, char character, bool mask_input
+    const int max_size, uint16_t character, bool mask_input
 ) {
     tft.setCursor(cursor_x, cursor_y);
 
@@ -457,13 +455,14 @@ KeyboardAction handleKeyboardSelection(
 
 template <int KeyboardHeight, int KeyboardWidth>
 String generalKeyboard(
-    String current_text, int max_size, String textbox_title, char keys[KeyboardHeight][KeyboardWidth][2],
+    String current_text, int max_size, String textbox_title, const uint16_t keys[KeyboardHeight][KeyboardWidth][2],
     bool mask_input = false
 ) {
     max_FM_size = tftWidth / (LW * FM) - 1;
     max_FP_size = tftWidth / (LW)-2;
     resetTftDisplay();
     touchPoint.Clear();
+    textbox_title = arTrMsg(textbox_title);
 
     /* SUPPORT VARIABLES */
     bool caps = false;
@@ -515,7 +514,7 @@ String generalKeyboard(
 
     const int PAD = FP + 1;
     const int KBLH = (BORDER_OFFSET_FROM_SCREEN_EDGE + 1) + LH * FM;
-    const int counter_height = LH * FP;
+    const int counter_height = arHasArabic(textbox_title.c_str()) ? max(LH * FP, AR_LINE_H) : LH * FP;
     const int top_button_text_y = (FP + 1) + (KBLH - LH * FM) / 2;
     const int counter_y = KBLH + 4;
     const int textbox_y = KBLH + counter_height + 5;
@@ -596,7 +595,7 @@ String generalKeyboard(
     while (1) {
         if (redraw) {
             String visible_text =
-                mask_input && !show_password ? repeatString(current_text.length(), "*") : current_text;
+                mask_input && !show_password ? repeatString(arUtf8Count(current_text.c_str()), "*") : current_text;
             // setup
             tft.setCursor(0, 0);
             tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
@@ -632,7 +631,8 @@ String generalKeyboard(
                         getComplementaryColor2(bruceConfig.bgColor)
                     );
                 } else tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
-                tft.drawString("Ok", btns_layout[0][2], top_button_text_y);
+                drawUiString("OK", btns_layout[0][0] + 1, 2 + (KBLH - AR_LINE_H) / 2,
+                             btns_layout[0][1] - 2, 1);
                 // CAP
                 if (x == 1 && y == -1) {
                     tft.setTextColor(bruceConfig.bgColor, getComplementaryColor2(bruceConfig.bgColor));
@@ -647,7 +647,13 @@ String generalKeyboard(
                     tft.fillRect(btns_layout[1][0], 2, btns_layout[1][1], KBLH, TFT_DARKGREY);
                     tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), TFT_DARKGREY);
                 } else tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
-                tft.drawString(caps ? "ab" : "A@", btns_layout[1][2], top_button_text_y);
+                if ((const void *)keys == (const void *)arabic_keyset) {
+                    const bool selected = x == 1 && y == -1;
+                    arDrawLine(caps ? "ع" : "En", btns_layout[1][0] + 1, 2 + (KBLH - AR_LINE_H) / 2,
+                               btns_layout[1][1] - 2, 1,
+                               selected ? bruceConfig.bgColor : getComplementaryColor2(bruceConfig.bgColor),
+                               selected ? getComplementaryColor2(bruceConfig.bgColor) : caps ? TFT_DARKGREY : bruceConfig.bgColor);
+                } else tft.drawString(caps ? "ab" : "A@", btns_layout[1][2], top_button_text_y);
                 // DEL
                 if (x == 2 && y == -1) {
                     tft.setTextColor(bruceConfig.bgColor, getComplementaryColor2(bruceConfig.bgColor));
@@ -683,7 +689,8 @@ String generalKeyboard(
                         getComplementaryColor2(bruceConfig.bgColor)
                     );
                 } else tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
-                tft.drawString("Ex", btns_layout[4][2], top_button_text_y);
+                drawUiString("Exit", btns_layout[4][0] + 1, 2 + (KBLH - AR_LINE_H) / 2,
+                             btns_layout[4][1] - 2, 1);
 #if HAS_1_BUTTON
                 // DIRECTION
                 if (x == 5 && y == -1) {
@@ -712,10 +719,11 @@ String generalKeyboard(
                         highlighted ? bruceConfig.bgColor : fg, highlighted ? fg : bruceConfig.bgColor
                     );
                     tft.setTextSize(FP);
-                    tft.drawCentreString(
+                    drawUiString(
                         show_password ? "Hide" : "Show",
-                        btns_layout[password_button][0] + btns_layout[password_button][1] / 2,
-                        2 + (KBLH - LH * FP) / 2,
+                        btns_layout[password_button][0] + 1,
+                        2 + (KBLH - AR_LINE_H) / 2,
+                        btns_layout[password_button][1] - 2,
                         1
                     );
                     tft.setTextSize(FM);
@@ -739,9 +747,13 @@ String generalKeyboard(
 
             // Prints the title of the textbox, it should report what the user has to write in it
             tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), 0x5AAB);
-            tft.drawString(
-                textbox_title.substring(0, max_FP_size - chars_counter.length() - 1), 3, counter_y
-            );
+            const int title_width = tftWidth - (chars_counter.length() * LW * FP) - 3 * BORDER_PAD_X;
+            if (arHasArabic(textbox_title.c_str())) {
+                arDrawLine(textbox_title, 3, counter_y, title_width, 0,
+                           getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
+            } else tft.drawString(
+                textbox_title.substring(0, arUtf8Prefix(textbox_title.c_str(), max(0, title_width / (LW * FP)))),
+                3, counter_y);
 
             // Drawing the textbox and the currently typed string
             tft.setTextSize(FM);
@@ -750,11 +762,18 @@ String generalKeyboard(
                 current_text.length() == (max_FP_size) || current_text.length() == (max_FP_size + 1))
                 tft.fillRect(3, textbox_y, tftWidth - 3, KBLH, bruceConfig.bgColor);
             // Clear all old glyphs when toggling visibility or deleting text.
-            if (mask_input) tft.fillRect(4, textbox_y + 1, tftWidth - 5, KBLH - 2, bruceConfig.bgColor);
+            tft.fillRect(4, textbox_y + 1, tftWidth - 5, KBLH - 2, bruceConfig.bgColor);
             // write the text
             tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor));
 
-            if (current_text.length() >
+            if (arUtf8Count(visible_text.c_str()) != visible_text.length()) {
+                // Show the insertion end, never an incomplete UTF-8 byte sequence.
+                String tail = visible_text;
+                while (tail.length() && arTextWidth(tail) > tftWidth - 12)
+                    tail.remove(0, arUtf8Next(tail.c_str(), 0));
+                arDrawLine(tail, 5, textbox_y + (KBLH - AR_LINE_H) / 2, tftWidth - 12, 0,
+                           getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
+            } else if (current_text.length() >
                 max_FM_size) { // if the text is too long, we try to set the smaller font
                 tft.setTextSize(FP);
 
@@ -798,9 +817,15 @@ String generalKeyboard(
                     }
 
                     // Print the letters
-                    if (!caps)
-                        tft.drawString(String(keys[i][j][0]), key_x + text_offset_x, key_y + text_offset_y);
-                    else tft.drawString(String(keys[i][j][1]), key_x + text_offset_x, key_y + text_offset_y);
+                    uint16_t cp = keys[i][j][caps ? 1 : 0];
+                    char encoded[5];
+                    arUtf8Encode(cp, encoded);
+                    if (cp > 127) {
+                        bool selected = x == j && y == i;
+                        arDrawLine(encoded, key_x, key_y + (key_height - AR_LINE_H) / 2, key_width, 1,
+                                   selected ? bruceConfig.bgColor : (uint16_t)~bruceConfig.bgColor,
+                                   selected ? (uint16_t)~bruceConfig.bgColor : bruceConfig.bgColor);
+                    } else tft.drawString(encoded, key_x + text_offset_x, key_y + text_offset_y);
 
                     // Return colors to normal to print the other letters
                     if (x == j && y == i) { tft.setTextColor(~bruceConfig.bgColor, bruceConfig.bgColor); }
@@ -1199,32 +1224,14 @@ String generalKeyboard(
                 }
 
                 if (current_text.length() < max_size && !KeyStroke.enter && !KeyStroke.del) {
-                    current_text += keyStr;
-                    if (current_text.length() != (max_FM_size + 1) &&
-                        current_text.length() != (max_FM_size + 1))
-                        tft.print(mask_input && !show_password ? repeatString(keyStr.length(), "*") : keyStr);
-                    cursor_x = tft.getCursorX();
-                    cursor_y = tft.getCursorY();
-                    if (current_text.length() == (max_FM_size + 1)) redraw = true;
-                    if (current_text.length() == (max_FP_size + 1)) redraw = true;
+                    size_t remaining = max_size - current_text.length();
+                    current_text += keyStr.substring(0, arUtf8Prefix(keyStr.c_str(), remaining));
+                    redraw = true;
                 }
                 if (KeyStroke.del && current_text.length() > 0) { // delete 0x08
                     // Handle backspace key
-                    current_text.remove(current_text.length() - 1);
-                    int fontSize = FM;
-                    if (current_text.length() > max_FP_size) {
-                        tft.setTextSize(FP);
-                        fontSize = FP;
-                    } else tft.setTextSize(FM);
-                    tft.setCursor((cursor_x - fontSize * LW), cursor_y);
-                    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-                    tft.print(" ");
-                    tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), 0x5AAB);
-                    tft.setCursor(cursor_x - fontSize * LW, cursor_y);
-                    cursor_x = tft.getCursorX();
-                    cursor_y = tft.getCursorY();
-                    if (current_text.length() == max_FM_size) redraw = true;
-                    if (current_text.length() == max_FP_size) redraw = true;
+                    handleDelete(current_text, cursor_x, cursor_y);
+                    redraw = true;
                 }
                 if (KeyStroke.enter) { break; }
                 if (mask_input) redraw = true;
@@ -1328,7 +1335,7 @@ String generalKeyboard(
         if (selection_made) { // if something was selected then handle it
             selection_made = false;
 
-            char selected_char = (y == -1) ? ' ' : keys[y][x][caps];
+            uint16_t selected_char = (y == -1) ? ' ' : keys[y][x][caps];
 
             if (selected_char == '\0') { continue; } // if we selected a key which have the value of
 
@@ -1394,6 +1401,11 @@ void setKeyboardLanguage() {
              bruceConfig.keyboardLang = "QWERTZ";
              bruceConfig.saveFile();
          }                           },
+        {"Arabic / English",
+         []() {
+             bruceConfig.keyboardLang = "ARABIC";
+             bruceConfig.saveFile();
+         }                           },
         {"Back",              []() {}},
     };
 
@@ -1403,11 +1415,13 @@ void setKeyboardLanguage() {
 }
 
 /// This calls the keyboard. The keyset is chosen based on bruceConfig.keyboardLang.
-/// Supported values: "QWERTY" (default), "AZERTY" (French), "QWERTZ" (German).
+/// Supported values: "QWERTY", "AZERTY", "QWERTZ", "ARABIC" (Arabic/English).
 /// Returns the user typed string, or the ASCII ESC character if cancelled.
 String keyboard(const String &current_text, int max_size, const String &textbox_title, bool mask_input) {
     String lang = bruceConfig.keyboardLang;
-    if (lang == "AZERTY") {
+    if (lang == "ARABIC") {
+        return generalKeyboard<4, 12>(current_text, max_size, textbox_title, arabic_keyset, mask_input);
+    } else if (lang == "AZERTY") {
         return generalKeyboard<azerty_keyboard_height, azerty_keyboard_width>(
             current_text, max_size, textbox_title, azerty_keyset, mask_input
         );

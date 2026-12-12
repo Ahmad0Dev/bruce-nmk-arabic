@@ -77,7 +77,6 @@ static String getParsedProtocolName(const decode_results &r) {
 }
 
 void IrRead::setup() {
-    irrecv.enableIRIn();
 
 #ifdef USE_BOOST
     hal_pmic_enable_otg();
@@ -90,6 +89,7 @@ void IrRead::setup() {
     if (count == 0) gsetIrRxPin(true);
 
     setup_ir_pin(bruceConfigPins.irRx, INPUT);
+    irrecv.enableIRIn();
     if (headless) return;
     returnToMenu = true;
     std::vector<Option> quickRemoteOptions = {
@@ -452,6 +452,7 @@ String IrRead::loop_headless(int max_loops) {
     while (!irrecv.decode(&results)) {
         max_loops -= 1;
         if (max_loops <= 0) {
+            irrecv.disableIRIn();
             Serial.println("timeout");
             return "";
         }

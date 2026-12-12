@@ -14,6 +14,8 @@
 #include <cstddef>
 #include <esp32-hal-psram.h>
 #include <esp_heap_caps.h>
+#include <esp_random.h>
+#include <new>
 #include <globals.h>
 
 File uploadFile;
@@ -220,50 +222,92 @@ void createDirRecursive(const String &path, FS fs) {
 **  Function: handleUpload
 ** handles uploads to the filserver
 **********************************************************************/
-void handleUpload(
-    AsyncWebServerRequest *request, String filename, size_t index, uint8_t *data, size_t len, bool final
-) {
-    if (checkUserWebAuth(request)) {
-        if (uploadFolder == "/") uploadFolder = "";
-        if (!index) {
-            if (request->hasArg("password")) filename = filename + ".enc";
-            // Serial.println("File: " + uploadFolder + "/" + filename);
-            String relativePath = filename;
-            String fullPath = uploadFolder + "/" + relativePath;
-            String dirPath = fullPath.substring(0, fullPath.lastIndexOf("/"));
-            if (dirPath.length() > 0) { createDirRecursive(dirPath, _webFS); }
-        RETRY:
-            request->_tempFile = _webFS.open(uploadFolder + "/" + filename, "w");
-            if (!request->_tempFile) {
-                // Serial.println("Failed to open file for writing: " + uploadFolder + "/" + filename);
-                goto RETRY;
-            }
-        }
-
-        if (len) {
-            if (request->hasArg("password")) {
-                // encryption requested
-                static int chunck_no = 0;
-                if (chunck_no != 0) {
-                    // TODO: handle multiple chunks
-                    request->send(404, "text/html", "file is too big");
-                    return;
-                } else chunck_no += 1;
-                String enc_password = request->arg("password");
-                String plaintext = String((char *)data).substring(0, len);
-                String cyphertxt = encryptString(plaintext, enc_password);
-                if (cyphertxt == "") { return; }
-                if (request->_tempFile)
-                    request->_tempFile.write((const uint8_t *)cyphertxt.c_str(), cyphertxt.length());
-            } else {
-                if (request->_tempFile) request->_tempFile.write(data, len);
-            }
-        }
-        if (final) {
-            // close the file handle as the upload is now done
-            if (request->_tempFile) request->_tempFile.close();
-        }
+struct WebUploadState {
+    FS fs;
+    String destination, temporary, password, plaintext, previous;
+    size_t received = 0;
+    int status = 200;
+    bool committed = false;
+    WebUploadState(FS storage) : fs(storage) {}
+    void restorePrevious() {
+        if (!previous.isEmpty() && fs.exists(previous) && !fs.exists(destination) && fs.rename(previous,destination)) previous="";
     }
+    ~WebUploadState() { if (!committed) restorePrevious(); if (!temporary.isEmpty()) fs.remove(temporary); }
+};
+
+void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
+                  uint8_t *data, size_t len, bool final) {
+    if (!checkUserWebAuth(request)) return;
+    if (index == 0 && !request->_tempObject) {
+        // Freeze the destination per request. Browsing in another session must
+        // not redirect an upload to another folder or storage device.
+        String drive = request->arg("fs");
+        FS storage = drive == "SD" ? (FS)SD : drive == "LittleFS" ? (FS)LittleFS : _webFS;
+        auto *state = new (std::nothrow) WebUploadState(storage);
+        if (!state) return; // The completion handler reports allocation failure.
+        request->_tempObject = state;
+        request->onDisconnect([request]() {
+            request->_tempFile.close();
+            delete static_cast<WebUploadState *>(request->_tempObject);
+            request->_tempObject = nullptr; // AsyncWebServer otherwise calls free().
+        });
+        String folder = request->hasArg("folder") ? request->arg("folder") : uploadFolder;
+        if (!folder.startsWith("/")) folder = "/" + folder;
+        while (folder.endsWith("/") && folder.length()>1) folder.remove(folder.length()-1);
+        state->password = request->arg("password");
+        if (!state->password.isEmpty()) filename += ".enc";
+        state->destination = (folder == "/" ? String("") : folder) + "/" + filename;
+        String checked = state->destination + "/";
+        if (filename.isEmpty() || checked.indexOf("/../")>=0 || checked.indexOf('\\')>=0) {
+            state->status=400; return;
+        }
+        String directory = state->destination.substring(0,state->destination.lastIndexOf('/'));
+        if (!directory.isEmpty()) createDirRecursive(directory,state->fs);
+        state->temporary = state->destination + ".upload-" + String(esp_random(),HEX);
+        request->_tempFile = state->fs.open(state->temporary,FILE_WRITE);
+        if (!request->_tempFile) { state->status=507; return; }
+    }
+    auto *state = static_cast<WebUploadState *>(request->_tempObject);
+    if (!state || state->status != 200) return;
+    if (index != state->received || state->committed) { state->status=400; return; }
+    if (!state->password.isEmpty() && state->received + len > 120 * 1024) {
+        state->status=413; return;
+    }
+    if (len && !state->password.isEmpty()) {
+        if (!state->plaintext.concat((const char*)data,len)) { state->status=503; return; }
+    } else if (len && request->_tempFile.write(data,len) != len) { state->status=507; return; }
+    state->received += len;
+    if (!final) return;
+    request->_tempFile.flush();
+    request->_tempFile.close();
+    size_t expectedSize=state->received;
+    if (!state->password.isEmpty()) {
+        if (state->plaintext.length()!=state->received) { state->status=507; return; }
+        String encrypted=encryptString(state->plaintext,state->password);
+        state->plaintext=""; state->password="";
+        if (encrypted.isEmpty()) { state->status=500; return; }
+        expectedSize=encrypted.length();
+        File output=state->fs.open(state->temporary,FILE_WRITE);
+        if (!output || output.write((const uint8_t*)encrypted.c_str(),encrypted.length()) != encrypted.length()) {
+            output.close(); state->status=507; return;
+        }
+        output.flush(); output.close();
+    }
+    File verify=state->fs.open(state->temporary,FILE_READ);
+    bool complete=verify && verify.size()==expectedSize;
+    verify.close();
+    if (!complete) { state->status=507; return; }
+    // Keep the previous file until the new one has been written completely.
+    state->previous=state->temporary+".previous";
+    bool existed=state->fs.exists(state->destination);
+    if (existed && !state->fs.rename(state->destination,state->previous)) { state->status=507; return; }
+    if (!state->fs.rename(state->temporary,state->destination)) {
+        if (existed) state->restorePrevious();
+        state->status=507; return;
+    }
+    if (existed && state->fs.remove(state->previous)) state->previous="";
+    state->temporary="";
+    state->committed=true;
 }
 
 void notFound(AsyncWebServerRequest *request) { request->send(404, "text/plain", "Nothing in here Sharky"); }
@@ -720,7 +764,20 @@ void configureWebServer() {
     server->on(
         "/upload",
         HTTP_POST,
-        [](AsyncWebServerRequest *request) { request->send(200, "text/plain", "File upload completed"); },
+        [](AsyncWebServerRequest *request) {
+            if (!checkUserWebAuth(request)) return;
+            auto *state = static_cast<WebUploadState *>(request->_tempObject);
+            int status = state ? state->status : 503;
+            if (status == 200 && !state->committed) status = 400;
+            request->_tempFile.close();
+            if (state && !state->committed) state->restorePrevious();
+            String message=status == 200 ? "اكتمل رفع الملف" : "تعذر رفع الملف بالكامل";
+            if (state && !state->previous.isEmpty() && state->fs.exists(state->previous))
+                message += "\nنسخة الملف السابقة محفوظة في: " + state->previous;
+            delete state;
+            request->_tempObject = nullptr;
+            request->send(status, "text/plain; charset=utf-8", message);
+        },
         handleUpload
     );
 

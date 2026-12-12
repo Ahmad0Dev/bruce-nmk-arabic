@@ -369,13 +369,15 @@ bool PN532::begin() {
     nfc.begin();
 
     uint32_t versiondata = nfc.getFirmwareVersion();
+    // An I2C ACK alone (or merely selecting SPI) is not a PN532 identity response.
+    bool identified = (versiondata >> 24) == 0x32;
     PN532_DBG(
         "[PN532] begin: versiondata=0x%08lX result=%d\n",
         (unsigned long)versiondata,
-        (int)(i2c_check || versiondata)
+        (int)identified
     );
 
-    return i2c_check || versiondata;
+    return identified;
 }
 
 int PN532::read(int cardBaudRate) {

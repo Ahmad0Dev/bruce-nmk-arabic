@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="en">
+<html lang="ar" dir="rtl">
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
@@ -16,18 +16,18 @@
         </div>
         <div class="left-part">
           <button class="btn-action act-oinput" data-action="serial">
-            Serial Cmd
+            أوامر الجهاز
           </button>
           <button class="btn-action act-navigation" onclick="openNavigator()">
-            Navigator
+            التحكم بالجهاز
           </button>
         </div>
         <div class="right-part">
           <button class="btn-action" onclick="Dialog.show('settings')">
-            Settings
+            الإعدادات
           </button>
           <button class="btn-action" onclick="window.location.href = '/logout'">
-            Log Out
+            تسجيل الخروج
           </button>
         </div>
       </div>
@@ -52,7 +52,7 @@
           <button
             class="icon-action"
             id="refresh-folder"
-            title="Refresh folder"
+            title="تحديث المجلد"
             onclick="fetchFiles(currentDrive, currentPath)"
           >
             <svg
@@ -108,7 +108,7 @@
             <input
               type="file"
               class="inp-uploader"
-              title="Upload files to current folder"
+              title="رفع ملفات إلى هذا المجلد"
               multiple
             />
             <svg
@@ -133,7 +133,7 @@
             <input
               type="file"
               class="inp-uploader"
-              title="Upload folder to current folder"
+              title="رفع مجلد إلى هذا المجلد"
               webkitdirectory
               directory
               multiple
@@ -153,7 +153,7 @@
           <button
             class="icon-action act-oinput ml-10"
             data-action="createFile"
-            title="Create new file"
+            title="إنشاء ملف"
           >
             <svg
               width="20"
@@ -177,7 +177,7 @@
           <button
             class="icon-action act-oinput"
             data-action="createFolder"
-            title="Create new folder"
+            title="إنشاء مجلد"
           >
             <svg
               height="20"
@@ -205,9 +205,9 @@
         <table class="table explorer">
           <thead>
             <tr>
-              <th class="col-name">Name</th>
-              <th class="col-size">Size</th>
-              <th class="col-action">Action</th>
+              <th class="col-name">الاسم</th>
+              <th class="col-size">الحجم</th>
+              <th class="col-action">الإجراء</th>
             </tr>
           </thead>
           <tbody></tbody>
@@ -223,7 +223,7 @@
           <td class="col-name"></td>
           <td class="col-size"></td>
           <td class="col-action">
-            <button class="icon-action act-play" title="Run this file">
+            <button class="icon-action act-play" title="تشغيل الملف">
               <svg
                 version="1.1"
                 id="Layer_1"
@@ -241,7 +241,7 @@
                 ></path>
               </svg>
             </button>
-            <a class="icon-action act-download" title="Download">
+            <a class="icon-action act-download" title="تنزيل">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 viewBox="0 0 24 24"
@@ -259,7 +259,7 @@
             <button
               class="icon-action act-oinput act-rename"
               data-action=""
-              title="Rename"
+              title="إعادة تسمية"
             >
               <svg
                 version="1.0"
@@ -280,7 +280,7 @@
                 </g>
               </svg>
             </button>
-            <button class="icon-action act-delete" title="Delete">
+            <button class="icon-action act-delete" title="حذف">
               <svg
                 xmlns="http://www.w3.org/2000/svg"
                 x="0px"
@@ -323,41 +323,41 @@
     </template>
     <div class="dialog-background hidden">
       <div class="dialog upload hidden">
-        <div class="dialog-head">Uploading</div>
+        <div class="dialog-head">جارٍ الرفع</div>
         <div class="dialog-body"></div>
       </div>
       <div class="dialog settings hidden">
-        <div class="dialog-head">Settings</div>
+        <div class="dialog-head">الإعدادات</div>
         <div class="dialog-body">
           <button
             class="btn-action act-cred"
             onclick="Dialog.show('credential')"
           >
-            Change WebUI Credentials
+            تغيير بيانات دخول واجهة الويب
           </button>
           <button class="btn-action act-hide-show-navigating"></button>
-          <button class="btn-action act-reboot">Reboot</button>
+          <button class="btn-action act-reboot">إعادة التشغيل</button>
         </div>
         <div class="dialog-footer">
-          <button class="btn-action act-dialog-close act-escape">Close</button>
+          <button class="btn-action act-dialog-close act-escape">إغلاق</button>
         </div>
       </div>
       <div class="dialog navigator-shortcut hidden">
-        <div class="dialog-head">Navigator Shortcut</div>
+        <div class="dialog-head">اختصارات التحكم</div>
         <div class="dialog-body">
           <p>
             You can use a keyboard for navigating instead of the on-screen
             buttons
           </p>
           <ul>
-            <li>Navigating = Arrow Keys</li>
-            <li>Back = Backspace</li>
-            <li>OK = Enter</li>
-            <li>Long Press = M</li>
-            <li>Page Up = Page Up</li>
-            <li>Page Down = Page Down</li>
-            <li>Close Navigator = Escape</li>
-            <li>Reload Screen = R</li>
+            <li>التنقل = مفاتيح الأسهم</li>
+            <li>رجوع = Backspace</li>
+            <li>تأكيد = Enter</li>
+            <li>ضغط مطول = M</li>
+            <li>صفحة سابقة = Page Up</li>
+            <li>صفحة تالية = Page Down</li>
+            <li>إغلاق التحكم = Escape</li>
+            <li>تحديث الشاشة = R</li>
           </ul>
         </div>
         <div class="dialog-footer">
@@ -365,13 +365,13 @@
             class="btn-action act-escape"
             onclick="Dialog.show('navigator')"
           >
-            Close
+            إغلاق
           </button>
         </div>
       </div>
       <div class="dialog navigator hidden">
         <div class="dialog-head">
-          <span>Device Navigator</span>
+          <span>التحكم بالجهاز — معاينة تقريبية</span>
           <div>
             <button id="force-reload" class="btn-action">
               <svg
@@ -390,17 +390,17 @@
               </svg>
             </button>
             <select id="navigator-auto-reload">
-              <option value="0">Reload After Navigate</option>
-              <option value="1000">Auto Reload: 1s</option>
-              <option value="2000">Auto Reload: 2s</option>
-              <option value="5000">Auto Reload: 5s</option>
-              <option value="10000">Auto Reload: 10s</option>
+              <option value="0">تحديث بعد التنقل</option>
+              <option value="1000">تحديث تلقائي: ثانية</option>
+              <option value="2000">تحديث تلقائي: ثانيتان</option>
+              <option value="5000">تحديث تلقائي: 5 ثوانٍ</option>
+              <option value="10000">تحديث تلقائي: 10 ثوانٍ</option>
             </select>
           </div>
         </div>
         <div class="dialog-body">
           <div id="wifi-warning" class="navigator-warning hidden">
-            ⚠️ WiFi features will stop the WebUI after configuration
+            ⚠️ قد توقف أدوات WiFi واجهة الويب عند تغيير الاتصال
           </div>
           <canvas id="navigator-screen"></canvas>
           <div class="navigator-canvas">
@@ -408,7 +408,7 @@
               <div
                 class="nav nav-page-up"
                 data-direction="NextPage"
-                title="Next Page"
+                title="الصفحة التالية"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -436,7 +436,7 @@
                   />
                 </svg>
               </div>
-              <div class="nav nav-up" data-direction="Up" title="Up">
+              <div class="nav nav-up" data-direction="Up" title="أعلى">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="18"
@@ -452,7 +452,7 @@
               <div
                 class="nav nav-menu"
                 data-direction="Menu"
-                title="Long Press"
+                title="ضغط مطول"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -496,7 +496,7 @@
               </div>
             </div>
             <div class="p-mid">
-              <div class="nav nav-left" data-direction="Prev" title="Left">
+              <div class="nav nav-left" data-direction="Prev" title="يسار">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="18"
@@ -512,9 +512,9 @@
               <div
                 class="nav nav-ok"
                 data-direction="Sel"
-                title="Select/OK"
+                title="اختيار / تأكيد"
               ></div>
-              <div class="nav nav-right" data-direction="Next" title="Right">
+              <div class="nav nav-right" data-direction="Next" title="يمين">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="18"
@@ -532,7 +532,7 @@
               <div
                 class="nav nav-page-down"
                 data-direction="PrevPage"
-                title="Previous Page"
+                title="الصفحة السابقة"
               >
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
@@ -560,7 +560,7 @@
                   />
                 </svg>
               </div>
-              <div class="nav nav-down" data-direction="Down" title="Down">
+              <div class="nav nav-down" data-direction="Down" title="أسفل">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   width="18"
@@ -573,7 +573,7 @@
                   />
                 </svg>
               </div>
-              <div class="nav" data-direction="Esc" title="Back">
+              <div class="nav" data-direction="Esc" title="رجوع">
                 <svg
                   xmlns="http://www.w3.org/2000/svg"
                   xmlns:xlink="http://www.w3.org/1999/xlink"
@@ -596,13 +596,13 @@
             class="btn-action"
             onclick="Dialog.show('navigator-shortcut')"
           >
-            Shortcut
+            الاختصارات
           </button>
-          <button class="btn-action act-dialog-close act-escape">Close</button>
+          <button class="btn-action act-dialog-close act-escape">إغلاق</button>
         </div>
       </div>
       <div class="dialog info hidden">
-        <div class="dialog-head">Info</div>
+        <div class="dialog-head">معلومات</div>
         <div class="dialog-body">
           <p>
             Firmware for offensive pranks, pentest studies and analysis - for
@@ -610,25 +610,25 @@
             not allowed. All responsibilities for irresponsible usage of this
             firmware rest on your fin, sharky.
           </p>
-          <p>Sincerely, Bruce.</p>
+          <p>فريق Bruce</p>
           <p>
-            You can help develop the WebUI interface using
+            يمكنك المساهمة في تطوير واجهة الويب عبر
             <a
               href="https://github.com/pr3y/Bruce/wiki/Files#customizing-the-webui"
               target="_blank"
               >Custom&nbsp;WebUI</a
             >
-            or
+            أو
             <a
               href="https://github.com/lshaf/bruce-web-interface"
               target="_blank"
-              >Local Bruce WebUI</a
+              >واجهة Bruce المحلية</a
             >
-            by <a href="https://github.com/lshaf" target="_blank">lshaf</a>.
+            بواسطة <a href="https://github.com/lshaf" target="_blank">lshaf</a>.
           </p>
         </div>
         <div class="dialog-footer">
-          <button class="btn-action act-dialog-close act-escape">Close</button>
+          <button class="btn-action act-dialog-close act-escape">إغلاق</button>
         </div>
       </div>
       <div class="dialog oinput hidden">
@@ -642,37 +642,37 @@
         </div>
         <div class="dialog-footer">
           <button class="btn-action btn-default act-save-oinput-file"></button>
-          <button class="btn-action act-dialog-close act-escape">Close</button>
+          <button class="btn-action act-dialog-close act-escape">إغلاق</button>
         </div>
       </div>
       <div class="dialog credential hidden">
-        <div class="dialog-head">Change WebUI Credentials</div>
+        <div class="dialog-head">تغيير بيانات دخول واجهة الويب</div>
         <div class="dialog-body">
-          <label for="cred-username" class="oinput-label">Username</label>
+          <label for="cred-username" class="oinput-label">اسم المستخدم</label>
           <input
             type="text"
             id="cred-username"
             class="oinput-text-submit"
             style="margin-bottom: 10px"
           />
-          <label for="cred-password" class="oinput-label">Password</label>
+          <label for="cred-password" class="oinput-label">كلمة المرور</label>
           <input type="text" id="cred-password" class="oinput-text-submit" />
         </div>
         <div class="dialog-footer">
           <button class="btn-action btn-default act-save-credential">
-            Save
+            حفظ
           </button>
           <button
             class="btn-action act-escape"
             onclick="Dialog.show('settings')"
           >
-            Close
+            إغلاق
           </button>
         </div>
       </div>
       <div class="dialog editor hidden">
         <div class="dialog-head">
-          Edit: <span class="editor-file-name"></span>
+          تحرير: <span class="editor-file-name"></span>
         </div>
         <div class="dialog-body">
           <div class="editor-container">
@@ -682,12 +682,12 @@
         </div>
         <div class="dialog-footer">
           <button class="btn-action act-save-edit-file" title="CTRL + S">
-            Save
+            حفظ
           </button>
           <button class="btn-action act-run-edit-file" title="ALT + ENTER">
-            Run
+            تشغيل
           </button>
-          <button class="btn-action act-dialog-close act-escape">Close</button>
+          <button class="btn-action act-dialog-close act-escape">إغلاق</button>
         </div>
       </div>
     </div>

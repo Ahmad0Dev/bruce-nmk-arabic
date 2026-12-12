@@ -15,12 +15,12 @@ void print_errorMessage(const char *msg, const char *stackTrace) {
     tft.setTextSize(FP);
     tft.setCursor(0, 33);
 
-    tft.printf("%s\n%s\n", msg, stackTrace);
-    Serial.printf("%s\n%s\n", msg, stackTrace);
+    tft.printf("%s\n%s\n", msg ? msg : "JS Error", stackTrace ? stackTrace : "");
+    Serial.printf("%s\n%s\n", msg ? msg : "JS Error", stackTrace ? stackTrace : "");
     Serial.flush();
 
     delay(500);
-    while (!check(AnyKeyPress)) delay(50);
+    while (interpreter_state >= 0 && !check(AnyKeyPress)) delay(50);
 }
 
 void js_fatal_error_handler(JSContext *ctx) {
@@ -29,7 +29,8 @@ void js_fatal_error_handler(JSContext *ctx) {
     obj = JS_GetException(ctx);
 
     JSValue jsvMessage = JS_GetPropertyStr(ctx, obj, "message");
-    if (strcmp(JS_ToCString(ctx, jsvMessage, &sb), "Script exited") == 0) { return; }
+    const char *message = JS_ToCString(ctx, jsvMessage, &sb);
+    if (interpreter_state < 0 || (message && strcmp(message, "Script exited") == 0)) { return; }
 
     tft.fillScreen(bruceConfig.bgColor);
     tft.setTextSize(FM);
@@ -49,7 +50,8 @@ void js_fatal_error_handler(JSContext *ctx) {
     }
 
     JS_PrintValueF(ctx, obj, JS_DUMP_LONG);
-    const char *msg = JS_ToCString(ctx, obj, &sb);
+    JSCStringBuf messageBuffer;
+    const char *msg = JS_ToCString(ctx, obj, &messageBuffer);
 
     print_errorMessage(msg != NULL ? msg : "JS Error", stackTrace);
 }

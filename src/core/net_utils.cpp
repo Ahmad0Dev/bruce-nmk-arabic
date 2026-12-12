@@ -1,7 +1,7 @@
 #include "net_utils.h"
 #include <HTTPClient.h>
 #include <WiFi.h>
-#include <sstream>
+#include "core/ascii_stream.h"
 
 bool internetConnection() {
     WiFiClient client;
@@ -59,11 +59,11 @@ String MAC(uint8_t *data) {
 }
 
 void stringToMAC(const std::string &macStr, uint8_t MAC[6]) {
-    std::stringstream ss(macStr);
-    unsigned int temp;
+    bruce_ascii::Reader ss(macStr);
+    unsigned int temp = 0;
     for (int i = 0; i < 6; ++i) {
         char delimiter;
-        ss >> std::hex >> temp;
+        ss.integer(temp, 16);
         MAC[i] = static_cast<uint8_t>(temp);
         ss >> delimiter;
     }

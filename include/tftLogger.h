@@ -27,6 +27,7 @@ enum tftFuncs : uint8_t { // DO NOT CHANGE THE ORDER, ADD NEW FUNCTIONS TO THE E
     DRAWPIXEL,            // 19
     DRAWFASTVLINE,        // 20
     DRAWFASTHLINE,        // 21
+    ARABICTEXT,           // 22: logical UTF-8; browser renders an approximate preview
     // Add new ones here
 
     SCREEN_INFO = 99 // 99
@@ -111,6 +112,8 @@ public:
     int16_t drawRightString(const String &string, int32_t x, int32_t y, uint8_t font = 1);
 
     void log_print(String s);
+    void logArabicText(const char *text, int x, int y, int width, int height,
+                       uint16_t fg, uint16_t bg, uint8_t align, int scroll = -1);
 
     size_t print(const String &s);
     size_t println(const String &s);

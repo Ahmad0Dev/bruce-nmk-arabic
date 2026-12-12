@@ -90,14 +90,10 @@ void socks4Proxy(uint16_t port) {
     drawMainBorderWithTitle("SOCKS4 PROXY");
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.setCursor(10, BORDER_PAD_Y + FM * LH);
-    tft.println("Port: " + String(port));
-    tft.setCursor(10, tft.getCursorY());
-    tft.println("IP: " + WiFi.localIP().toString());
-    tft.println();
-    tft.setCursor(10, tft.getCursorY());
-    tft.println("Waiting for clients...");
-    tft.println("");
+    int infoY = BORDER_PAD_Y + FM * LH;
+    drawUiString("Port: " + String(port), 10, infoY, tftWidth - 20);
+    drawUiString("IP: " + WiFi.localIP().toString(), 10, infoY + AR_LINE_H, tftWidth - 20);
+    drawUiString("Waiting for clients...", 10, infoY + 2 * AR_LINE_H, tftWidth - 20);
     Serial.println("[SOCKS4] Listening on " + WiFi.localIP().toString() + ":" + String(port));
 
     char hostname[256];

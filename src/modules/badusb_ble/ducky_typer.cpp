@@ -242,7 +242,7 @@ const DuckyCommandLookup duckyCmds[] PROGMEM = {
     {"END",                   KEY_END,          DuckyCommandType_Cmd               },
     {"HOME",                  KEY_HOME,         DuckyCommandType_Cmd               },
     {"INSERT",                KEY_INSERT,       DuckyCommandType_Cmd               },
-    {"NUMLOCK",               LED_NUMLOCK,      DuckyCommandType_Cmd               },
+    {"NUMLOCK",               KEY_NUM_LOCK,     DuckyCommandType_Cmd               },
     {"PAGEUP",                KEY_PAGE_UP,      DuckyCommandType_Cmd               },
     {"PAGEDOWN",              KEY_PAGE_DOWN,    DuckyCommandType_Cmd               },
     {"PRINTSCREEN",           KEY_PRINT_SCREEN, DuckyCommandType_Cmd               },
@@ -538,40 +538,21 @@ sendQueuedKeys(HIDInterface *hid, bool &queueRecording, const std::vector<Queued
 // FIND FUNCTIONS - Optimized with caching
 // ============================================================================
 
-DuckyCommandLookup *findDuckyCommand(const char *cmd) {
-    static DuckyCommandLookup cached;
-    static char cachedCmd[25] = "";
-
-    if (strcmp(cmd, cachedCmd) == 0) { return &cached; }
-
+const DuckyCommandLookup *findDuckyCommand(const char *cmd) {
+    if (!cmd || !*cmd) return nullptr;
     size_t count = sizeof(duckyCmds) / sizeof(duckyCmds[0]);
     for (size_t i = 0; i < count; i++) {
-        DuckyCommandLookup entry;
-        memcpy_P(&entry, &duckyCmds[i], sizeof(DuckyCommandLookup));
-        if (strcmp(cmd, entry.command) == 0) {
-            memcpy_P(&cached, &duckyCmds[i], sizeof(DuckyCommandLookup));
-            strlcpy(cachedCmd, cmd, sizeof(cachedCmd));
-            return &cached;
-        }
+        // ESP32 PROGMEM is memory-mapped: each result has a stable, immutable address.
+        if (strcmp(cmd, duckyCmds[i].command) == 0) return &duckyCmds[i];
     }
     return nullptr;
 }
 
-DuckyCombination *findDuckyCombination(const char *cmd) {
-    static DuckyCombination cached;
-    static char cachedCmd[25] = "";
-
-    if (strcmp(cmd, cachedCmd) == 0) { return &cached; }
-
+const DuckyCombination *findDuckyCombination(const char *cmd) {
+    if (!cmd || !*cmd) return nullptr;
     size_t count = sizeof(duckyComb) / sizeof(duckyComb[0]);
     for (size_t i = 0; i < count; i++) {
-        DuckyCombination entry;
-        memcpy_P(&entry, &duckyComb[i], sizeof(DuckyCombination));
-        if (strcmp(cmd, entry.command) == 0) {
-            memcpy_P(&cached, &duckyComb[i], sizeof(DuckyCombination));
-            strlcpy(cachedCmd, cmd, sizeof(cachedCmd));
-            return &cached;
-        }
+        if (strcmp(cmd, duckyComb[i].command) == 0) return &duckyComb[i];
     }
     return nullptr;
 }
@@ -698,10 +679,17 @@ void ducky_startKb(HIDInterface *&hid, bool ble, int functionId) {
 #if defined(USB_as_HID)
             hid = new USBHIDKeyboard();
             USB.begin();
-
+            const uint32_t mountStarted = millis();
             while (!tud_mounted()) {
+                if (check(EscPress) || millis() - mountStarted >= 15000) {
+                    printStatusBadUSBBLE("USB connection cancelled");
+                    delete hid;
+                    hid = nullptr;
+                    returnToMenu = true;
+                    return;
+                }
                 printStatusBadUSBBLE("Waiting USB Host...");
-                delay(500);
+                delay(50);
             }
 
             printStatusBadUSBBLE("USB Host Connected");
@@ -854,18 +842,19 @@ EXIT:
 // ============================================================================
 
 void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
+    if (_hid == nullptr) return;
     if (!fs.exists(bad_script) || bad_script == "") return;
     File payloadFile = fs.open(bad_script, "r");
     if (!payloadFile) return;
     String lineContent = "";
     String Command = "";
-    char Cmd[25];
+    char Cmd[25] = {};
     String Argument = "";
     String RepeatTmp = "";
     std::map<String, String> duckyDefines;
 
-    static int nextStringDelay = -1;
-    static int defaultStringDelay = bruceConfig.badUSBBLEKeyDelay;
+    int nextStringDelay = -1;
+    int defaultStringDelay = bruceConfig.badUSBBLEKeyDelay;
     currentOutputY = 0;
 
     _hid->releaseAll();
@@ -935,8 +924,8 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
         uint16_t i;
         uint16_t repeatCount = RepeatTmp.toInt();
         for (i = 0; i < repeatCount; i++) {
-            DuckyCommandLookup *PriCmd = findDuckyCommand(Cmd);
-            DuckyCommandLookup *ArgCmd = findDuckyCommand(Argument.c_str());
+            const DuckyCommandLookup *PriCmd = findDuckyCommand(Cmd);
+            const DuckyCommandLookup *ArgCmd = findDuckyCommand(Argument.c_str());
 
             if (PriCmd != nullptr) {
                 vTaskDelay(1);
@@ -953,6 +942,7 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
                     printStatusBadUSBBLE("Waiting for button press");
                     bool waitSelect = false;
                     while (!waitSelect) {
+                        if (check(EscPress)) goto EXIT;
                         waitSelect = check(SelPress);
                         delay(50);
                     }
@@ -979,7 +969,7 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
                 } else if (PriCmd->type == DuckyCommandType_Cmd) {
                     _hid->press(PriCmd->key);
                 } else if (PriCmd->type == DuckyCommandType_Combination) {
-                    DuckyCombination *comb = findDuckyCombination(Cmd);
+                    const DuckyCombination *comb = findDuckyCombination(Cmd);
                     if (comb != nullptr) {
                         _hid->press(comb->key1);
                         _hid->press(comb->key2);
@@ -988,11 +978,12 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
                 }
 
                 if (PriCmd->type != DuckyCommandType_Comment) {
-                    if (ArgCmd != nullptr && PriCmd != nullptr && ArgCmd->type == DuckyCommandType_Cmd &&
-                        PriCmd->type == DuckyCommandType_Cmd) {
+                    bool takesKeyArgument = PriCmd->type == DuckyCommandType_Cmd ||
+                                            PriCmd->type == DuckyCommandType_Combination;
+                    if (takesKeyArgument && ArgCmd != nullptr && ArgCmd->type == DuckyCommandType_Cmd) {
                         _hid->press(ArgCmd->key);
                     } else if (
-                        PriCmd != nullptr && PriCmd->type == DuckyCommandType_Cmd && Argument.length() > 0
+                        takesKeyArgument && Argument.length() > 0
                     ) {
                         for (int idx = 0; idx < Argument.length(); idx++) {
                             _hid->press(Argument.charAt(idx));
@@ -1031,6 +1022,7 @@ EXIT:
 
 void key_input_from_string(const String &text) {
     ducky_startKb(hid_usb, false, 0);
+    if (hid_usb == nullptr) return;
     hid_usb->print(text.c_str());
     delete hid_usb;
     hid_usb = nullptr;
@@ -1357,7 +1349,7 @@ void printHeaderBadUSBBLE(const String &bad_script) {
 
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor);
-    tft.drawCentreString("BadUSB/BLE", tftWidth / 2, FP + STATUS_BAR_HEIGHT);
+    drawUiString("BadUSB/BLE", BORDER_PAD_X, FP + STATUS_BAR_HEIGHT, tftWidth - 2 * BORDER_PAD_X, 1);
 
     tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, FP * 8 * 1 + 2 + STATUS_BAR_HEIGHT);
     tft.print("Script: ");

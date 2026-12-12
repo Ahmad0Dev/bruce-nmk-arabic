@@ -45,9 +45,18 @@ StartupApp::StartupApp() {
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
     _startupApps["JS Interpreter"] = []() {
         FS *fs = nullptr;
-        getScriptsFolder(fs);
-        if (fs == nullptr) return;
-        run_bjs_script_headless(*fs, bruceConfig.startupAppJSInterpreterFile);
+        const String &path = bruceConfig.startupAppJSInterpreterFile;
+        const int storage = bruceConfig.startupAppJSInterpreterStorage;
+        if (path.isEmpty()) return;
+        if (storage == 1) fs = &LittleFS;
+        else if (storage == 2 && sdcardMounted) fs = &SD;
+        else if (storage == 0) {
+            // Legacy configurations did not store the source. Resolve the actual file, not a scripts root.
+            if (sdcardMounted && SD.exists(path)) fs = &SD;
+            else if (LittleFS.exists(path)) fs = &LittleFS;
+        }
+        if (fs == nullptr || !fs->exists(path)) return;
+        run_bjs_script_headless(*fs, path);
     };
 #endif
 }

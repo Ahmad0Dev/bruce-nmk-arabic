@@ -472,27 +472,38 @@ size_t getFileSize(FS &fs, String filepath) {
 }
 
 String md5File(FS &fs, const String &filepath) {
-    if (!fs.exists(filepath)) return "";
-    String txt = readSmallFile(fs, filepath);
+    File file = fs.open(filepath, FILE_READ);
+    if (!file || file.isDirectory()) return "";
     MD5Builder md5;
     md5.begin();
-    md5.add(txt);
+    uint8_t block[512];
+    size_t remaining = file.size();
+    while (remaining) {
+        size_t count = file.read(block, min(remaining, sizeof(block)));
+        if (!count) { file.close(); return ""; }
+        md5.add(block, count);
+        remaining -= count;
+    }
+    file.close();
     md5.calculate();
     return (md5.toString());
 }
 
 String crc32File(FS &fs, const String &filepath) {
-    if (!fs.exists(filepath)) return "";
-    String txt = readSmallFile(fs, filepath);
-    // derived from
-    // https://techoverflow.net/2022/08/05/how-to-compute-crc32-with-ethernet-polynomial-0x04c11db7-on-esp32-crc-h/
-    uint32_t romCRC =
-        (~esp_rom_crc32_le((uint32_t)~(0xffffffff), (const uint8_t *)txt.c_str(), txt.length())) ^ 0xffffffff;
-
-    char s[18] = {0};
-    char crcBytes[4] = {0};
-    memcpy(crcBytes, &romCRC, sizeof(uint32_t));
-    snprintf(s, sizeof(s), "%02X%02X%02X%02X\n", crcBytes[3], crcBytes[2], crcBytes[1], crcBytes[0]);
+    File file=fs.open(filepath,FILE_READ);
+    if (!file || file.isDirectory()) return "";
+    uint8_t block[512];
+    size_t remaining=file.size();
+    uint32_t romCRC=0;
+    while (remaining) {
+        size_t count=file.read(block,min(remaining,sizeof(block)));
+        if (!count) { file.close(); return ""; }
+        romCRC=esp_rom_crc32_le(romCRC,block,count);
+        remaining-=count;
+    }
+    file.close();
+    char s[10]={0};
+    snprintf(s,sizeof(s),"%08lX\n",(unsigned long)romCRC);
     return (String(s));
 }
 

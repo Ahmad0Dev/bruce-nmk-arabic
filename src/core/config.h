@@ -94,6 +94,7 @@ public:
     // Misc
     String startupApp = "";
     String startupAppJSInterpreterFile = "";
+    int startupAppJSInterpreterStorage = 0; // 0: legacy path, 1: LittleFS, 2: SD
     String wigleBasicToken = "";
     String wdgwarsApiKey = "your 64-char hex key from wdgwars.pl/profile";
     int devMode = 0;
@@ -116,18 +117,27 @@ public:
     /////////////////////////////////////////////////////////////////////////////////////
     // Constructor
     /////////////////////////////////////////////////////////////////////////////////////
-    BruceConfig() {};
+    BruceConfig() {
+        themePath = "/Themes/NMK-Neon/Theme_NMK-Neon.json";
+        theme.fs = 1;
+        priColor = 0xFBC0;
+        secColor = 0xB387;
+        bgColor = 0x0000;
+    };
     // ~BruceConfig();
 
 private:
     bool _mifareKeysLoaded = false;
+    bool _lastSaveSucceeded = true;
 
 public:
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Operations
     /////////////////////////////////////////////////////////////////////////////////////
-    void saveFile();
+    bool saveFile();
+    bool lastSaveSucceeded() const { return _lastSaveSucceeded; }
+    bool useDefaultTheme();
     void fromFile(bool checkFS = true);
     void factoryReset();
     void validateConfig();

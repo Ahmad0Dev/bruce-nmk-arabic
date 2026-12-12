@@ -2,6 +2,27 @@
 #define __UTILS_H__
 #include <Arduino.h>
 #include <Wire.h>
+#include <vector>
+struct Option;
+
+// The UI owns each scope; serial/WebUI only read its immutable labels and enqueue a selection.
+class RemoteMenuScope {
+public:
+    struct State;
+    RemoteMenuScope(const std::vector<Option> &items, uint8_t type, const char *title, int index);
+    ~RemoteMenuScope();
+    RemoteMenuScope(const RemoteMenuScope &) = delete;
+    RemoteMenuScope &operator=(const RemoteMenuScope &) = delete;
+    void updateIndex(int index);
+    int takeSelection();
+    void suspend();
+
+private:
+    State *_state = nullptr;
+};
+
+String getOptionsListText();
+bool requestRemoteMenuOption(int index, String *label = nullptr);
 void backToMenu();
 void addOptionToMainMenu();
 int getBattery() __attribute__((weak));

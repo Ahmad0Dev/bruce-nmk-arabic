@@ -8,6 +8,7 @@
 #include <ArduinoJson.h>
 #include <HTTPClient.h>
 #include <WiFi.h>
+#include <climits>
 
 static const char *wifi_enc_types[] = {
     "OPEN",
@@ -25,6 +26,8 @@ static const char *wifi_enc_types[] = {
 };
 
 JSValue native_wifiConnected(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
+    wifiConnected = WiFi.isConnected();
+    if (!wifiConnected) wifiIP = "";
     return JS_NewBool(wifiConnected);
 }
 
@@ -41,11 +44,15 @@ JSValue native_wifiConnect(JSContext *ctx, JSValue *this_val, int argc, JSValue 
     const char *ssid = JS_ToCString(ctx, argv[0], &ssb);
     int timeout_in_seconds = 10;
     if (argc > 1 && JS_IsNumber(ctx, argv[1])) JS_ToInt32(ctx, &timeout_in_seconds, argv[1]);
+    if (timeout_in_seconds < 0 || timeout_in_seconds > 3600)
+        return JS_ThrowRangeError(ctx, "wifiConnect: timeout must be 0..3600 seconds");
 
     bool r = false;
     Serial.println(String("Connecting to: ") + (ssid ? ssid : ""));
 
     WiFi.mode(WIFI_MODE_STA);
+    wifiConnected = false;
+    wifiIP = "";
     if (argc > 2 && JS_IsString(ctx, argv[2])) {
         JSCStringBuf psb;
         const char *pwd = JS_ToCString(ctx, argv[2], &psb);
@@ -54,15 +61,9 @@ JSValue native_wifiConnect(JSContext *ctx, JSValue *this_val, int argc, JSValue 
         WiFi.begin(ssid);
     }
 
-    int i = 0;
-    do {
-        delay(1000);
-        i++;
-        if (i > timeout_in_seconds) {
-            Serial.println("timeout");
-            break;
-        }
-    } while (!WiFi.isConnected());
+    uint32_t connectStarted = millis();
+    while (!WiFi.isConnected() && interpreter_state >= 0 &&
+           millis() - connectStarted < (uint32_t)timeout_in_seconds * 1000U) delay(50);
 
     if (WiFi.isConnected()) {
         r = true;
@@ -216,6 +217,7 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     // Content-Length
     int httpResponseCode = http.sendRequest(requestType, (uint8_t *)bodyRequest, bodyRequestLength);
     if (httpResponseCode <= 0) {
+        http.end();
         return JS_ThrowInternalError(ctx, http.errorToString(httpResponseCode).c_str());
     }
 
@@ -227,6 +229,7 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
         String transferEncoding = http.header("transfer-encoding");
         isChunked = transferEncoding.equalsIgnoreCase("chunked");
     }
+    if (isChunked) contentLength = 0;
 
     bool psramFoundValue = psramFound();
 
@@ -245,26 +248,48 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     const unsigned long timeoutMillis = 30000;
 
     size_t bytesRead = 0;
-    while (http.connected()) {
+    bool responseFailed = false;
+    bool chunkComplete = false;
+    while (http.connected() || stream->available()) {
+        if (interpreter_state < 0) { responseFailed = true; break; }
         if (millis() - startMillis > timeoutMillis) {
             Serial.println("Timeout while reading response!");
+            responseFailed = true;
             break;
         }
 
         if (isChunked) { // if header Transfer-Encoding: chunked
             // Read chunk size
             String chunkSizeStr = stream->readStringUntil('\r');
-            stream->read();                                         // Consume '\n'
-            int chunkSize = strtol(chunkSizeStr.c_str(), NULL, 16); // Convert hex to int
-            if (chunkSize == 0) break;                              // Last chunk
+            char lineFeed;
+            if (stream->readBytes(&lineFeed, 1) != 1 || lineFeed != '\n') {
+                responseFailed = true;
+                break;
+            }
+            char *chunkEnd = nullptr;
+            long parsedChunkSize = strtol(chunkSizeStr.c_str(), &chunkEnd, 16);
+            if (chunkEnd == chunkSizeStr.c_str() || parsedChunkSize < 0 ||
+                parsedChunkSize > INT_MAX - contentLength ||
+                (*chunkEnd != '\0' && *chunkEnd != ';')) {
+                responseFailed = true;
+                break;
+            }
+            int chunkSize = (int)parsedChunkSize;
+            if (chunkSize == 0) { chunkComplete = true; break; } // Last chunk
             contentLength += chunkSize;
             if (payload == NULL) {
                 payloadCap = (size_t)contentLength + 1;
                 payload = (char *)(psramFoundValue ? ps_malloc(payloadCap) : malloc(payloadCap));
             } else {
                 payloadCap = (size_t)contentLength + 1;
-                payload = (char *)(psramFoundValue ? ps_realloc(payload, payloadCap)
-                                                   : realloc(payload, payloadCap));
+                char *resized = (char *)(psramFoundValue ? ps_realloc(payload, payloadCap)
+                                                        : realloc(payload, payloadCap));
+                if (resized == NULL) {
+                    free(payload);
+                    http.end();
+                    return JS_ThrowInternalError(ctx, "httpFetch: Memory allocation failed!");
+                }
+                payload = resized;
             }
             if (payload == NULL) {
                 http.end();
@@ -273,28 +298,46 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
             // Read chunk data
             int toRead = chunkSize;
             while (toRead > 0) {
+                if (interpreter_state < 0 || millis() - startMillis > timeoutMillis) break;
                 int readNow = stream->readBytes(payload + bytesRead, toRead);
                 if (readNow <= 0) break;
                 bytesRead += readNow;
                 toRead -= readNow;
             }
+            if (toRead != 0) { responseFailed = true; break; }
             // Consume trailing "\r\n" after chunk
-            stream->read();
-            stream->read();
+            char delimiter[2];
+            if (stream->readBytes(delimiter, 2) != 2 || delimiter[0] != '\r' || delimiter[1] != '\n') {
+                responseFailed = true;
+                break;
+            }
         } else {
             int streamSize = stream->available();
             if (streamSize > 0) {
                 size_t toRead = (streamSize > 512) ? 512 : streamSize;
-                if ((bytesRead + toRead + 1) > payloadCap) break;
+                if ((bytesRead + toRead + 1) > payloadCap) toRead = payloadCap - bytesRead - 1;
                 int bytesReceived = stream->readBytes(payload + bytesRead, toRead);
                 bytesRead += bytesReceived;
             } else {
                 delay(1);
             }
-            if ((bytesRead + 1) >= payloadCap) break;
+            if (contentLength >= 0 && bytesRead >= (size_t)contentLength) break;
+            if ((bytesRead + 1) >= payloadCap) { responseFailed = true; break; }
         }
         delay(1);
     }
+    if (responseFailed || (isChunked && !chunkComplete) ||
+        (contentLength >= 0 && bytesRead != (size_t)contentLength)) {
+        free(payload);
+        http.end();
+        return JS_ThrowInternalError(ctx, "httpFetch: incomplete or cancelled response");
+    }
+    // Empty chunked responses still need a valid pointer for downstream string/storage APIs.
+    if (payload == NULL) {
+        payload = (char *)malloc(1);
+        if (payload == NULL) { http.end(); return JS_ThrowInternalError(ctx, "httpFetch: allocation failed"); }
+    }
+    payload[bytesRead] = '\0';
 
     JSValue headersObj = JS_NewObject(ctx);
     for (size_t i = 0; i < http.headers(); i++) {
@@ -378,7 +421,7 @@ JSValue native_httpFetch(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     }
 
     free(payload);
-    JS_SetPropertyStr(ctx, obj, "length", JS_NewInt32(ctx, contentLength));
+    JS_SetPropertyStr(ctx, obj, "length", JS_NewInt32(ctx, bytesRead));
     JS_SetPropertyStr(ctx, obj, "headers", headersObj);
     JS_SetPropertyStr(ctx, obj, "response", JS_NewInt32(ctx, httpResponseCode));
     JS_SetPropertyStr(ctx, obj, "status", JS_NewInt32(ctx, httpResponseCode));

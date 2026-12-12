@@ -94,15 +94,17 @@ JSValue native_i2c_read(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     I2C_REQUIRE_READY(ctx);
     int addr = 0;
     int len = 0;
+    if (argc < 2 || !JS_IsNumber(ctx, argv[0]) || !JS_IsNumber(ctx, argv[1]))
+        return JS_ThrowTypeError(ctx, "i2c.read(addr:int, length:int) is required");
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) JS_ToInt32(ctx, &addr, argv[0]);
     if (argc > 1 && JS_IsNumber(ctx, argv[1])) JS_ToInt32(ctx, &len, argv[1]);
+    if (addr < 0 || addr > 127 || len < 0 || len > 255)
+        return JS_ThrowRangeError(ctx, "i2c.read: address must be 0..127 and length 0..255");
     size_t got = jsI2CBus->requestFrom((uint8_t)addr, (uint8_t)len, (uint8_t)true);
     std::vector<uint8_t> buf(got);
-    for (size_t i = 0; i < got && jsI2CBus->available(); i++) buf[i] = jsI2CBus->read();
-    // TODO: Create JS_NewArrayBufferCopy in MicroQuickJS
-    // JSValue arrbuf = JS_NewArrayBufferCopy(ctx, (const uint8_t *)buf.data(), got);
-    // return arrbuf;
-    return JS_ThrowInternalError(ctx, "i2c.read: not implemented");
+    size_t count = 0;
+    while (count < got && jsI2CBus->available()) buf[count++] = jsI2CBus->read();
+    return JS_NewUint8ArrayCopy(ctx, buf.data(), count);
 }
 
 JSValue native_i2c_write_read(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
@@ -112,7 +114,8 @@ JSValue native_i2c_write_read(JSContext *ctx, JSValue *this_val, int argc, JSVal
     std::vector<uint8_t> tmp;
     const uint8_t *wbuf = NULL;
     size_t wlen = 0;
-    if (argc < 3) return JS_ThrowTypeError(ctx, "i2c.writeRead: arg1 must be Uint8Array or string");
+    if (argc < 3 || !JS_IsNumber(ctx, argv[0]) || !JS_IsNumber(ctx, argv[2]))
+        return JS_ThrowTypeError(ctx, "i2c.writeRead(addr:int, data, length:int) is required");
 
     if (JS_IsString(ctx, argv[1])) {
         JSCStringBuf sb;
@@ -131,6 +134,8 @@ JSValue native_i2c_write_read(JSContext *ctx, JSValue *this_val, int argc, JSVal
     if (JS_IsNumber(ctx, argv[2])) JS_ToInt32(ctx, &rlen, argv[2]);
     int wait = 0;
     if (argc > 3 && JS_IsNumber(ctx, argv[3])) JS_ToInt32(ctx, &wait, argv[3]);
+    if (addr < 0 || addr > 127 || rlen < 0 || rlen > 255 || wait < 0 || wait > 60000)
+        return JS_ThrowRangeError(ctx, "i2c.writeRead: invalid address, length, or wait");
 
     jsI2CBus->beginTransmission((uint8_t)addr);
     jsI2CBus->write(wbuf, (size_t)wlen);
@@ -139,11 +144,9 @@ JSValue native_i2c_write_read(JSContext *ctx, JSValue *this_val, int argc, JSVal
     if (wait > 0) delay(wait);
     size_t got = jsI2CBus->requestFrom((uint8_t)addr, (uint8_t)rlen, (uint8_t)true);
     std::vector<uint8_t> buf(got);
-    for (size_t i = 0; i < got && jsI2CBus->available(); i++) buf[i] = jsI2CBus->read();
-    // TODO: Create JS_NewArrayBufferCopy in MicroQuickJS
-    // JSValue arrbuf = JS_NewArrayBufferCopy(ctx, (const uint8_t *)buf.data(), got);
-    // return arrbuf;
-    return JS_ThrowInternalError(ctx, "i2c.writeRead: not implemented");
+    size_t count = 0;
+    while (count < got && jsI2CBus->available()) buf[count++] = jsI2CBus->read();
+    return JS_NewUint8ArrayCopy(ctx, buf.data(), count);
 }
 
 #endif

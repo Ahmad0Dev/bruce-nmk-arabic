@@ -18,7 +18,36 @@ size_t scriptSize = 0;
 char *scriptDirpath = NULL;
 char *scriptName = NULL;
 
+static String scriptFilepath() {
+    String path(scriptDirpath);
+    if (!path.endsWith("/")) path += "/";
+    return path + String(scriptName);
+}
+
 TaskHandle_t interpreterTaskHandler = NULL;
+static portMUX_TYPE interpreterMutex = portMUX_INITIALIZER_UNLOCKED;
+static bool interpreterOwned = false;
+
+static bool claimInterpreter() {
+    portENTER_CRITICAL(&interpreterMutex);
+    bool available = !interpreterOwned;
+    if (available) interpreterOwned = true;
+    portEXIT_CRITICAL(&interpreterMutex);
+    return available;
+}
+
+static void releaseInterpreter() {
+    free(script);
+    free(scriptDirpath);
+    free(scriptName);
+    script = scriptDirpath = scriptName = NULL;
+    scriptSize = 0;
+    portENTER_CRITICAL(&interpreterMutex);
+    interpreter_state = -1;
+    interpreterTaskHandler = NULL;
+    interpreterOwned = false;
+    portEXIT_CRITICAL(&interpreterMutex);
+}
 
 static int js_interrupt_handler(JSContext *ctx, void *opaque) {
     (void)ctx;
@@ -27,8 +56,7 @@ static int js_interrupt_handler(JSContext *ctx, void *opaque) {
 }
 
 static void stopInterpreterTask() {
-    interpreter_state = -1;
-    interpreterTaskHandler = NULL;
+    releaseInterpreter();
     vTaskDelete(NULL);
 }
 
@@ -39,7 +67,13 @@ void interpreterHandler(void *pvParameters) {
         return;
     }
 
-    while (interpreter_state != 2) { vTaskDelay(pdMS_TO_TICKS(500)); }
+    while (interpreter_state != 2) {
+        if (interpreter_state < 0) {
+            stopInterpreterTask();
+            return;
+        }
+        vTaskDelay(pdMS_TO_TICKS(50));
+    }
 
     tft.fillScreen(TFT_BLACK);
 #if defined(HAS_TOUCH)
@@ -54,7 +88,7 @@ void interpreterHandler(void *pvParameters) {
     size_t max_alloc = psramAvailable ? ESP.getMaxAllocPsram() : ESP.getMaxAllocHeap();
     size_t mem_size;
     if (max_alloc < 150000) {
-        mem_size = (max_alloc / 2 < 65536) ? max_alloc - 8192 : 65536;
+        mem_size = (max_alloc / 2 < 65536) ? (max_alloc > 8192 ? max_alloc - 8192 : 0) : 65536;
     } else if (psramAvailable && max_alloc > 1000000) {
         // PSRAM available with plenty of space: allocate up to 512KB for large scripts
         mem_size = (max_alloc > 4000000) ? 512000 : 256000;
@@ -81,6 +115,12 @@ void interpreterHandler(void *pvParameters) {
     }
 
     JSContext *ctx = JS_NewContext(mem_buf, mem_size, &js_stdlib);
+    if (ctx == NULL) {
+        free(mem_buf);
+        print_errorMessage("Failed to create JS context");
+        stopInterpreterTask();
+        return;
+    }
     JS_SetLogFunc(ctx, js_log_func);
     JS_SetInterruptHandler(ctx, js_interrupt_handler);
 
@@ -103,7 +143,7 @@ void interpreterHandler(void *pvParameters) {
     // Set global variables
     JSValue global = JS_GetGlobalObject(ctx);
     JS_SetPropertyStr(
-        ctx, global, "__filepath", JS_NewString(ctx, (String(scriptDirpath) + String(scriptName)).c_str())
+        ctx, global, "__filepath", JS_NewString(ctx, scriptFilepath().c_str())
     );
     JS_SetPropertyStr(ctx, global, "__dirpath", JS_NewString(ctx, scriptDirpath));
     JS_SetPropertyStr(ctx, global, "BRUCE_VERSION", JS_NewString(ctx, BRUCE_VERSION));
@@ -134,13 +174,6 @@ void interpreterHandler(void *pvParameters) {
     if (JS_IsException(val)) { js_fatal_error_handler(ctx); }
 
     // Clean up.
-    free((char *)script);
-    script = NULL;
-    free((char *)scriptDirpath);
-    scriptDirpath = NULL;
-    free((char *)scriptName);
-    scriptName = NULL;
-
     js_timers_deinit(ctx);
     i2c_js_release(); // frees the i2c_bus pins (or restores sys_i2c clock) taken by i2c.begin()
     JS_FreeContext(ctx);
@@ -152,14 +185,13 @@ void interpreterHandler(void *pvParameters) {
     return;
 }
 
-void startInterpreterTask() {
+bool startInterpreterTask() {
     if (interpreterTaskHandler != NULL) {
         log_w("Interpreter task already running");
-        interpreter_state = 1;
-        return;
+        return false;
     }
 
-    xTaskCreateUniversal(
+    BaseType_t created = xTaskCreateUniversal(
         interpreterHandler,          // Task function
         "interpreterHandler",        // Task Name
         INTERPRETER_TASK_STACK_SIZE, // Stack size
@@ -168,11 +200,16 @@ void startInterpreterTask() {
         &interpreterTaskHandler,     // Task handle
         ARDUINO_RUNNING_CORE         // run on core the same core as loop task
     );
+    if (created != pdPASS) {
+        releaseInterpreter();
+        return false;
+    }
+    return true;
 }
 
 void run_bjs_script() {
     String filename;
-    FS *fs = &LittleFS;
+    FS *fs = nullptr;
     setupSdCard();
     if (sdcardMounted) {
         options = {
@@ -180,7 +217,8 @@ void run_bjs_script() {
             {"LittleFS", [&]() { fs = &LittleFS; }},
         };
         loopOptions(options);
-    }
+    } else fs = &LittleFS;
+    if (fs == nullptr) return;
     filename = loopSD(*fs, true, "BJS|JS|BIN");
     vTaskDelay(pdMS_TO_TICKS(200));
     if (filename == "") { return; }
@@ -188,21 +226,33 @@ void run_bjs_script() {
 }
 
 bool run_bjs_script_headless(char *code) {
+    // This overload takes ownership of the allocated buffer, even if already busy.
+    if (code == NULL) return false;
+    if (!claimInterpreter()) {
+        free(code);
+        return false;
+    }
     script = code;
-    if (script == NULL) { return false; }
     scriptSize = strlen(code);
     scriptDirpath = strdup("/scripts");
     scriptName = strdup("index.js");
+    if (!scriptDirpath || !scriptName) {
+        releaseInterpreter();
+        return false;
+    }
 
     returnToMenu = true;
     interpreter_state = 1;
-    startInterpreterTask();
-    return true;
+    return startInterpreterTask();
 }
 
 bool run_bjs_script_headless(FS &fs, const String &filename) {
+    if (!claimInterpreter()) return false;
     script = readBigFile(&fs, filename, true, &scriptSize);
-    if (script == NULL) { return false; }
+    if (script == NULL) {
+        releaseInterpreter();
+        return false;
+    }
 
     int slash = filename.lastIndexOf('/');
     if (slash < 0) {
@@ -212,25 +262,108 @@ bool run_bjs_script_headless(FS &fs, const String &filename) {
         scriptName = strdup(filename.c_str() + slash + 1);
         scriptDirpath = strndup(filename.c_str(), slash == 0 ? 1 : slash);
     }
+    if (!scriptDirpath || !scriptName) {
+        releaseInterpreter();
+        return false;
+    }
     returnToMenu = true;
     interpreter_state = 1;
-    startInterpreterTask();
+    return startInterpreterTask();
+}
+
+namespace {
+const char *const scriptRoots[] = {"/scripts", "/BruceScripts", "/BruceJS"};
+
+bool scriptDirectoryExists(FS &fs, const String &path) {
+    File directory = fs.open(path, FILE_READ);
+    const bool valid = directory && directory.isDirectory();
+    directory.close();
+    return valid;
+}
+
+bool chooseScript(FS &fs, const String &path, bool saveStartupScript) {
+    if (!saveStartupScript) return run_bjs_script_headless(fs, path);
+    const String previousApp = bruceConfig.startupApp;
+    const String previousFile = bruceConfig.startupAppJSInterpreterFile;
+    const int previousStorage = bruceConfig.startupAppJSInterpreterStorage;
+    bruceConfig.startupApp = "JS Interpreter";
+    bruceConfig.startupAppJSInterpreterFile = path;
+    bruceConfig.startupAppJSInterpreterStorage = (&fs == &SD) ? 2 : 1;
+    if (!bruceConfig.saveFile()) {
+        bruceConfig.startupApp = previousApp;
+        bruceConfig.startupAppJSInterpreterFile = previousFile;
+        bruceConfig.startupAppJSInterpreterStorage = previousStorage;
+        displayError("Failed to save startup script", true);
+        return false;
+    }
+    returnToMenu = true;
     return true;
 }
 
-String getScriptsFolder(FS *&fs) {
-    String folder;
-    String possibleFolders[] = {"/scripts", "/BruceScripts", "/BruceJS"};
-    int listSize = sizeof(possibleFolders) / sizeof(possibleFolders[0]);
-
-    for (int i = 0; i < listSize; i++) {
-        if (SD.exists(possibleFolders[i])) {
-            fs = &SD;
-            return possibleFolders[i];
+void browseScripts(FS &fs, const String &rootPath, bool saveStartupScript, int rememberedIndex) {
+    struct Frame { String path; int index; };
+    std::vector<Frame> frames = {{rootPath, rememberedIndex}};
+    while (!frames.empty() && !returnToMenu) {
+        if (&fs == &SD && !sdcardMounted) return;
+        const String folder = frames.back().path;
+        File root = fs.open(folder, FILE_READ);
+        if (!root || !root.isDirectory()) {
+            displayError("Directory not found", true);
+            return;
         }
-        if (LittleFS.exists(possibleFolders[i])) {
+        String nextFolder;
+        bool finished = false;
+        bool back = false;
+        std::vector<Option> entries;
+        for (;;) {
+            bool isDirectory = false;
+            String fullPath = root.getNextFileName(&isDirectory);
+            if (fullPath.isEmpty()) break;
+            String name = fullPath.substring(fullPath.lastIndexOf('/') + 1);
+            if (name.startsWith(".")) continue;
+            if (isDirectory) {
+                entries.push_back({"[ " + name + " ]", [&, fullPath]() { nextFolder = fullPath; }});
+            } else {
+                int dot = name.lastIndexOf('.');
+                String extension = dot >= 0 ? name.substring(dot + 1) : "";
+                extension.toUpperCase();
+                if (extension != "JS" && extension != "BJS" && extension != "BIN") continue;
+                entries.push_back({name.substring(0, dot), [&, fullPath]() {
+                                       finished = chooseScript(fs, fullPath, saveStartupScript);
+                                   }});
+            }
+        }
+        root.close();
+        std::sort(entries.begin(), entries.end(), [](const Option &a, const Option &b) {
+            const bool aFolder = a.label.startsWith("[ "), bFolder = b.label.startsWith("[ ");
+            if (aFolder != bFolder) return aFolder;
+            return strcasecmp(a.label.c_str(), b.label.c_str()) < 0;
+        });
+        entries.push_back({"< Back", [&]() { back = true; }});
+        const String title = String(&fs == &SD ? "SD " : "LittleFS ") + folder;
+        const int chosen = loopOptions(entries, MENU_TYPE_SUBMENU, title.c_str(), frames.back().index);
+        if (finished || returnToMenu) return;
+        if (chosen < 0 || back) {
+            frames.pop_back();
+        } else {
+            frames.back().index = chosen;
+            if (!nextFolder.isEmpty()) frames.push_back({nextFolder, 0});
+        }
+    }
+}
+}
+
+String getScriptsFolder(FS *&fs) {
+    fs = nullptr;
+    // Compatibility helper; interactive menus enumerate every root below.
+    for (const char *root : scriptRoots) {
+        if (sdcardMounted && scriptDirectoryExists(SD, root)) {
+            fs = &SD;
+            return root;
+        }
+        if (scriptDirectoryExists(LittleFS, root)) {
             fs = &LittleFS;
-            return possibleFolders[i];
+            return root;
         }
     }
     return "";
@@ -238,129 +371,25 @@ String getScriptsFolder(FS *&fs) {
 
 std::vector<Option>
 getScriptsOptionsList(const String &currentPath, bool saveStartupScript, int rememberedIndex) {
-    std::vector<Option> opt = {};
+    std::vector<Option> result;
 #if !defined(LITE_VERSION) && !defined(DISABLE_INTERPRETER)
-    FS *fs;
-    String folder;
-
-    if (currentPath == "") {
-        folder = getScriptsFolder(fs);
-        if (folder == "") return opt; // did not find
+    auto addRoot = [&](FS *fs, const String &folder) {
+        if (!scriptDirectoryExists(*fs, folder)) return;
+        const String label = String("[ ") + (fs == &SD ? "SD " : "LittleFS ") + folder + " ]";
+        result.push_back({label, [=]() { browseScripts(*fs, folder, saveStartupScript, rememberedIndex); }});
+    };
+    if (!currentPath.isEmpty()) {
+        // Legacy callers also get explicit source choices when both stores contain the same path.
+        addRoot(&LittleFS, currentPath);
+        if (sdcardMounted) addRoot(&SD, currentPath);
     } else {
-        folder = currentPath;
-        // Determine filesystem based on path
-        if (currentPath.startsWith("/")) {
-            fs = &LittleFS;
-            if (SD.exists(currentPath)) { fs = &SD; }
+        for (const char *root : scriptRoots) {
+            addRoot(&LittleFS, root);
+            if (sdcardMounted) addRoot(&SD, root);
         }
     }
-
-    File root = fs->open(folder);
-    if (!root || !root.isDirectory()) return opt; // not a dir
-
-    while (true) {
-        bool isDir;
-        String fullPath = root.getNextFileName(&isDir);
-        String nameOnly = fullPath.substring(fullPath.lastIndexOf("/") + 1);
-        if (fullPath == "") { break; }
-        // Serial.printf("Path: %s (isDir: %d)\n", fullPath.c_str(), isDir);
-
-        if (isDir) {
-            // Skip hidden folders (starting with .)
-            if (nameOnly.startsWith(".")) continue;
-
-            // Add folder option
-            String folderTitle = "[ " + nameOnly + " ]";
-            opt.push_back({folderTitle.c_str(), [=]() {
-                               auto subOptions = getScriptsOptionsList(fullPath, saveStartupScript);
-                               if (subOptions.size() > 0) {
-                                   String displayPath = fullPath;
-                                   int secondSlash = displayPath.indexOf('/', 1);
-                                   if (secondSlash >= 0) {
-                                       displayPath = displayPath.substring(secondSlash + 1);
-                                   }
-                                   loopOptions(subOptions, MENU_TYPE_SUBMENU, displayPath.c_str());
-                               }
-                           }});
-        } else {
-            // Handle files
-            int dotIndex = nameOnly.lastIndexOf(".");
-            String ext = dotIndex >= 0 ? nameOnly.substring(dotIndex + 1) : "";
-            ext.toUpperCase();
-            if (ext != "JS" && ext != "BJS" && ext != "BIN") continue;
-
-            String entry_title = nameOnly.substring(0, nameOnly.lastIndexOf(".")); // remove the extension
-            opt.push_back({entry_title.c_str(), [=]() {
-                               if (saveStartupScript) {
-                                   bruceConfig.startupAppJSInterpreterFile = fullPath;
-                                   bruceConfig.saveFile();
-                               } else {
-                                   Serial.printf("Running script: %s\n", fullPath.c_str());
-                                   run_bjs_script_headless(*fs, fullPath);
-                               }
-                           }});
-        }
-    }
-
-    root.close();
-
-    // Sort options
-    auto sortStart = opt.begin();
-    std::sort(sortStart, opt.end(), [](const Option &a, const Option &b) {
-        // Check if items start with '[' (folders)
-        bool aIsFolder = a.label[0] == '[';
-        bool bIsFolder = b.label[0] == '[';
-
-        // If one is a folder and the other isn't, folder comes first
-        if (aIsFolder != bIsFolder) {
-            return aIsFolder; // true if a is folder, false if b is folder
-        }
-
-        // If both are the same type, sort alphabetically
-        return strcasecmp(a.label.c_str(), b.label.c_str()) < 0;
-    });
-
-    // Add back navigation if we're in a subdirectory
-    if (currentPath != "" && currentPath != getScriptsFolder(fs)) {
-        opt.push_back(
-            {"< Back", [=]() {
-                 // Calculate parent directory
-                 String parentPath = currentPath;
-                 int lastSlash = parentPath.lastIndexOf('/');
-                 if (lastSlash > 0) {
-                     parentPath = parentPath.substring(0, lastSlash);
-                 } else {
-                     // If we can't go up, go to scripts root
-                     FS *parentFs;
-                     parentPath = getScriptsFolder(parentFs);
-                 }
-
-                 auto parentOptions = getScriptsOptionsList(parentPath, saveStartupScript);
-                 if (parentOptions.size() > 0) {
-                     String displayPath = parentPath;
-                     int secondSlash = displayPath.indexOf('/', 1);
-                     if (secondSlash >= 0) { displayPath = displayPath.substring(secondSlash + 1); }
-
-                     // Find the folder we just came from to restore selection
-                     int restoreIndex = 0;
-                     String currentFolderName = currentPath.substring(currentPath.lastIndexOf('/') + 1);
-                     String searchTitle = "[ " + currentFolderName + " ]";
-
-                     for (int i = 0; i < parentOptions.size(); i++) {
-                         if (parentOptions[i].label == searchTitle) {
-                             restoreIndex = i;
-                             break;
-                         }
-                     }
-
-                     loopOptions(parentOptions, MENU_TYPE_SUBMENU, displayPath.c_str(), restoreIndex);
-                 }
-             }}
-        );
-    }
-
 #endif
-    return opt;
+    return result;
 }
 
 #endif

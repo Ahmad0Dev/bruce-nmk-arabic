@@ -12,6 +12,14 @@ TaskHandle_t serialcmdsTaskHandle;
 struct CmdPacket {
     char text[512]; // command size
 };
+static void logCommandName(const String &command) {
+    String name = command;
+    name.trim();
+    int end = name.indexOf(' ');
+    if (end >= 0) name = name.substring(0, end);
+    // Arguments may contain WiFi passwords, session tokens or encryption keys.
+    Serial.println("COMMAND: " + name);
+}
 bool parseSerialCommand(const String &command, bool waitForResponse) {
     if (!cmdQueue || !rspQueue) {
         Serial.println("Command or response queue not initialized");
@@ -40,14 +48,14 @@ void handleSerialCommands(SerialCli &serialCli) {
         if (xQueueReceive(cmdQueue, &packet, 0) == pdTRUE) {
             bool result = serialCli.parse(String(packet.text));
             xQueueSend(rspQueue, &result, 0);
-            Serial.println("COMMAND: " + String(packet.text));
+            logCommandName(String(packet.text));
             Serial.printf("[CLI] Result: %s\n", result ? "TRUE" : "FALSE");
         }
     }
     if (!serialDevice->available()) return;
 
     String cmd_str = serialDevice->readStringUntil('\n');
-    Serial.println("COMMAND: " + cmd_str);
+    logCommandName(cmd_str);
     serialCli.parse(cmd_str);
     serialDevice->print("# "); // prompt
 

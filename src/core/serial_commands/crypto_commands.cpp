@@ -53,20 +53,24 @@ uint32_t encryptFileCallback(cmd *c) {
     cachedPassword = password;
 
     char *txt = _readFileFromSerial();
-    if (strlen(txt) == 0) return false;
+    if (!txt) return false;
+    if (strlen(txt) == 0) { free(txt); return false; }
     String txtString = String(txt);
+    free(txt);
 
     FS *fs;
     if (!getFsStorage(fs)) return false;
 
-    File f = fs->open(filepath, FILE_WRITE);
-    if (!f) return false;
-
     String cyphertxt = encryptString(txtString, cachedPassword);
     if (cyphertxt == "") return false;
-
-    f.write((const uint8_t *)cyphertxt.c_str(), cyphertxt.length());
+    // A failed encryption must not truncate an existing file.
+    File f = fs->open(filepath + ".tmp", FILE_WRITE);
+    if (!f) return false;
+    const size_t written = f.write((const uint8_t *)cyphertxt.c_str(), cyphertxt.length());
+    f.flush();
     f.close();
+    if (written != cyphertxt.length()) { fs->remove(filepath + ".tmp"); return false; }
+    if (!fs->rename(filepath + ".tmp", filepath)) { fs->remove(filepath + ".tmp"); return false; }
     serialDevice->println("File written: " + filepath);
     return true;
 }

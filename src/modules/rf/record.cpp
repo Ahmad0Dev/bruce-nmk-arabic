@@ -48,7 +48,7 @@ void rf_raw_record_draw(RawRecordingStatus status) {
         // The frequency scan function calls the animation
     } else if (!status.recordingStarted) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.print("Waiting for signal...");
+        drawUiString("Waiting for signal...", tft.getCursorX(), tft.getCursorY(), tftWidth - tft.getCursorX() - 5);
         sinewave_animation();
     } else if (status.recordingFinished) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);

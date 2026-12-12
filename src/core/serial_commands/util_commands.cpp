@@ -7,6 +7,8 @@
 #include "core/bus_HAL.h"
 #include "modules/badusb_ble/ducky_typer.h"
 #include <globals.h>
+#include <memory>
+#include <Preferences.h>
 
 uint32_t uptimeCallback(cmd *c) {
     // https://github.com/espressif/arduino-esp32/blob/66c9c0b1a6a36b85d27cdac0fb52098368de1a09/libraries/WebServer/examples/AdvancedWebServer/AdvancedWebServer.ino#L64
@@ -22,6 +24,30 @@ uint32_t uptimeCallback(cmd *c) {
 }
 
 uint32_t dateCallback(cmd *c) {
+    Command command(c);
+    String epochValue=command.getArgument("epoch").getValue();
+    epochValue.trim();
+    if (!epochValue.isEmpty()) {
+        bool digits=epochValue.length()==10;
+        for (size_t i=0;i<epochValue.length();++i) if (epochValue[i]<'0' || epochValue[i]>'9') digits=false;
+        uint64_t epoch=digits ? strtoull(epochValue.c_str(),nullptr,10) : 0;
+        if (epoch<1735689600ULL || epoch>4102444800ULL) {
+            serialDevice->println("ERR: date expects UNIX UTC seconds between 2025 and 2100");
+            return false;
+        }
+#if !defined(HAS_RTC)
+        // Match the existing software-clock convention: saved timezone is
+        // applied to UTC once, and the resulting local epoch is persisted.
+        time_t local=(time_t)epoch+(time_t)(bruceConfig.tmz*3600)+(bruceConfig.dst?3600:0);
+        rtc.setTime((unsigned long)local);
+        clock_set=true;
+        Preferences prefs;
+        if (prefs.begin("clock",false)) { prefs.putULong("epoch",(uint32_t)local); prefs.end(); }
+#else
+        serialDevice->println("ERR: set this board's hardware RTC in Clock settings");
+        return false;
+#endif
+    }
     if (!clock_set) {
         serialDevice->println("Clock not set");
         return false;
@@ -215,14 +241,7 @@ uint32_t helpCallback(cmd *c) {
 }
 
 void optionsList() {
-    int i = 0;
-    Serial.println("\nActual Menu: " + menuOptionLabel);
-    Serial.println("Options available: ");
-    for (auto opt : options) {
-        String txt = (opt.hovered ? ">" : " ") + String(i) + " - " + opt.label;
-        Serial.println(txt);
-        i++;
-    }
+    Serial.print(getOptionsListText());
 }
 
 uint32_t navCallback(cmd *c) {
@@ -297,17 +316,17 @@ uint32_t optionsCallback(cmd *c) {
     // int opt = arg.getValue().startsWith("-") ? -1 : arg.getValue().toInt();
     int opt = arg.getValue().toInt();
 
-    if (opt >= 0 && opt < options.size()) {
+    String label;
+    if (requestRemoteMenuOption(opt, &label)) {
         // wakeUpScreen(); // Do not wakeup screen if it is dimmed and using Remote control
-        forceMenuOption = opt;
         serialDevice->printf(
-            "Selected option %d: %s\n", forceMenuOption, options[forceMenuOption].label.c_str()
+            "Selected option %d: %s\n", opt, label.c_str()
         );
         vTaskDelay(30 / portTICK_PERIOD_MS);
         optionsList();
-    } else if (options.size() > 0) {
+    } else {
         optionsList();
-    } else serialDevice->println("No options Available");
+    }
     return true;
 }
 uint32_t optionsJsonCallback(cmd *c) {
@@ -331,9 +350,12 @@ uint32_t displayCallback(cmd *c) {
         if (tft.getLogging()) serialDevice->println("Display: Logging tft is ACTIVATED");
         else serialDevice->println("Display: Logging tft is DEACTIVATED");
     } else if (opt == "dump") {
-        uint8_t binData[MAX_LOG_ENTRIES * MAX_LOG_SIZE];
+        // This command runs on an 8 KiB task stack; even the info branch used
+        // to reserve the dump's entire 8 KiB array in the same stack frame.
+        std::unique_ptr<uint8_t[]> binData(new (std::nothrow) uint8_t[MAX_LOG_ENTRIES * MAX_LOG_SIZE]);
+        if (!binData) { serialDevice->println("ERR: Insufficient memory"); return false; }
         size_t binSize = 0;
-        tft.getBinLog(binData, binSize);
+        tft.getBinLog(binData.get(), binSize);
 
         serialDevice->println("Binary Dump:");
         for (size_t i = 0; i < binSize; i++) {
@@ -352,7 +374,7 @@ uint32_t displayCallback(cmd *c) {
             "display start : Start Logging\n"
             "display stop  : Stop Logging\n"
             "display status: Get Logging state\n"
-            "display dump  : Dumps binary log"
+            "display dump  : Dumps binary log\n"
             "display info  : Get display info"
         );
         return false;
@@ -420,7 +442,8 @@ uint32_t loaderCallback(cmd *c) {
 
 void createUtilCommands(SimpleCLI *cli) {
     cli->addCommand("uptime", uptimeCallback);
-    cli->addCommand("date", dateCallback);
+    Command dateCmd=cli->addCommand("date", dateCallback);
+    dateCmd.addPosArg("epoch", "");
     cli->addCommand("i2c", i2cCallback);
     cli->addCommand("free", freeCallback);
     cli->addCommand("info,!,device_info", infoCallback);

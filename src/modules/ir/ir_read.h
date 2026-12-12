@@ -6,6 +6,7 @@ public:
     IRrecv irrecv = IRrecv(bruceConfigPins.irRx, SAFE_STACK_BUFFER_SIZE / 2, 50);
 
     IrRead(bool headless_mode = false, bool raw_mode = false);
+    ~IrRead() { irrecv.disableIRIn(); }
 
     void setup();
     void loop();

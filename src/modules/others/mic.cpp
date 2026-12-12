@@ -891,41 +891,21 @@ void mic_record_app() {
                 tft.fillRect(0, 0, tftWidth, HEADER_HEIGHT, TFT_DARKGREEN);
                 tft.setTextColor(TFT_WHITE, TFT_DARKGREEN);
                 tft.setTextSize(TEXT_SIZE_LARGE);
-                const char *successText = "SAVED";
-                int successWidth = strlen(successText) * 6 * TEXT_SIZE_LARGE;
-                tft.setCursor((tftWidth - successWidth) / 2, (HEADER_HEIGHT - 16) / 2);
-                tft.print(successText);
+                drawUiString("Saved", 0, (HEADER_HEIGHT - AR_LINE_H) / 2, tftWidth, 1);
 
                 tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
                 tft.setTextSize(TEXT_SIZE_SMALL);
 
                 int infoY = HEADER_HEIGHT + 20;
-                tft.setCursor(MARGIN, infoY);
-                tft.print("File: ");
-                String shortName = String(filename);
-                if (shortName.length() > 25) {
-                    shortName = "..." + shortName.substring(shortName.length() - 22);
-                }
-                tft.println(shortName);
+                drawUiString("File: " + String(filename), MARGIN, infoY, tftWidth - 2 * MARGIN);
+                String sizeValue = out_bytes > 0 ? String(out_bytes / 1024.0f, 1) + " KB" : String("Unknown");
+                drawUiString("Size: " + sizeValue, MARGIN, infoY + AR_LINE_H, tftWidth - 2 * MARGIN);
 
-                tft.setCursor(MARGIN, infoY + 15);
-                tft.print("Size: ");
-                if (out_bytes > 0) {
-                    float sizeKB = out_bytes / 1024.0f;
-                    tft.print(sizeKB, 1);
-                    tft.print(" KB");
-                } else {
-                    tft.print("Unknown");
-                }
-
-                tft.setCursor(MARGIN, infoY + 30);
-                tft.print("Duration: ");
                 unsigned long totalMs = millis() - startRecTime;
                 int finalSec = (int)(totalMs / 1000);
                 char durStr[16];
                 snprintf(durStr, sizeof(durStr), "%d", finalSec);
-                tft.print(durStr);
-                tft.print("s");
+                drawUiString("Duration: " + String(durStr) + "s", MARGIN, infoY + 2 * AR_LINE_H, tftWidth - 2 * MARGIN);
 
                 delay(2500);
             }

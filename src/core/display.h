@@ -2,6 +2,7 @@
 #define __DISPLAY_H__
 
 #include "core/serialcmds.h"
+#include "arabic.h"
 #include "sd_functions.h" // to catch FileList Struct
 #include <FS.h>
 #include <LittleFS.h>
@@ -32,6 +33,7 @@ struct Opt_Coord {
     uint16_t x = 0;
     uint16_t y = 0;
     uint16_t size = 10;
+    uint16_t pixelWidth = 0;
     uint16_t fgcolor = bruceConfig.priColor;
     uint16_t bgcolor = bruceConfig.bgColor;
 };
@@ -42,8 +44,9 @@ bool arUI();
 String arTr(const String &s);
 String arTrMsg(const String &s);
 bool arIsArabic(const String &s);
+void drawUiString(const String &text, int x, int y, int width = 0, uint8_t align = 2);
 int arTextWidth(const String &s, uint8_t font = 0);
-int arDrawLine(const String &s, int x, int y, int w, uint8_t align, uint16_t fg, uint16_t bg, uint8_t font = 0);
+int arDrawLine(const String &s, int x, int y, int w, uint8_t align, uint16_t fg, uint16_t bg, uint8_t font = 0, int scroll = -1);
 
 #if !defined(LITE_VERSION)
 

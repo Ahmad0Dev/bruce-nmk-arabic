@@ -1,3 +1,5 @@
+# Legacy 1.17 application helper. Current repaired sources are authoritative.
+raise SystemExit("Legacy 1.17 patch helper is disabled: it predates the repaired UTF-8/PSRAM/cache implementation. Port the current src/core changes explicitly; gen_translations.py and gen_font.py remain supported.")
 # Applies the NMK Arabic UI hooks to a clean Bruce checkout (run from repo root).
 def sub(path, old, new, count=1):
     s=open(path,encoding='utf8').read()

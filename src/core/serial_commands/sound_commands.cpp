@@ -3,6 +3,14 @@
 #include "modules/others/audio.h"
 #include <globals.h>
 
+namespace {
+struct ScopedSoundEnabled {
+    bool previous = bruceConfig.soundEnabled;
+    ScopedSoundEnabled() { bruceConfig.soundEnabled = true; }
+    ~ScopedSoundEnabled() { bruceConfig.soundEnabled = previous; }
+};
+}
+
 uint32_t toneCallback(cmd *c) {
     Command cmd(c);
 
@@ -13,8 +21,7 @@ uint32_t toneCallback(cmd *c) {
     strFreq.trim();
     strDur.trim();
 
-    bool soundEnabled = bruceConfig.soundEnabled;
-    bruceConfig.soundEnabled = true;
+    ScopedSoundEnabled sound;
 
     unsigned long frequency = std::stoul(strFreq.c_str());
     unsigned long duration = std::stoul(strDur.c_str());
@@ -25,7 +32,6 @@ uint32_t toneCallback(cmd *c) {
 
     _tone(frequency, duration);
 
-    bruceConfig.soundEnabled = soundEnabled;
     return true;
 }
 
@@ -43,8 +49,7 @@ uint32_t playCallback(cmd *c) {
     String song = arg.getValue();
     song.trim();
 
-    bool soundEnabled = bruceConfig.soundEnabled;
-    bruceConfig.soundEnabled = true;
+    ScopedSoundEnabled sound;
 
     if (song.indexOf(":") != -1) return playAudioRTTTLString(song);
 
@@ -62,7 +67,6 @@ uint32_t playCallback(cmd *c) {
         return playAudioFile(fs, song);
     }
 
-    bruceConfig.soundEnabled = soundEnabled;
     return false;
 }
 
@@ -75,12 +79,10 @@ uint32_t ttsCallback(cmd *c) {
     String text = arg.getValue();
     text.trim();
 
-    bool soundEnabled = bruceConfig.soundEnabled;
-    bruceConfig.soundEnabled = true;
+    ScopedSoundEnabled sound;
 
     bool r = tts(text);
 
-    bruceConfig.soundEnabled = soundEnabled;
     return r;
 }
 

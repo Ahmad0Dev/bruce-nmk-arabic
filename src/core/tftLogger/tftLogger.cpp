@@ -37,6 +37,27 @@ void tft_logger::logWriteHeader(uint8_t *buffer, uint8_t &pos, tftFuncs fn) {
     buffer[pos++] = fn;
 }
 
+void tft_logger::logArabicText(const char *text, int x, int y, int width, int height,
+                              uint16_t fg, uint16_t bg, uint8_t align, int scroll) {
+    if (!logging || !text || width <= 0 || height <= 0) return;
+    tftLog entry = {};
+    uint8_t pos = 0;
+    logWriteHeader(entry.data, pos, ARABICTEXT);
+    for (int value : {x, y, width, height, (int)fg, (int)bg, (int)align, scroll})
+        writeUint16(entry.data, pos, (uint16_t)value);
+    size_t count = strlen(text);
+    const size_t capacity = MAX_LOG_SIZE - pos;
+    if (count > capacity) {
+        count = capacity;
+        // Never split a UTF-8 codepoint at the packet boundary.
+        while (count > 0 && ((uint8_t)text[count] & 0xC0) == 0x80) --count;
+    }
+    memcpy(entry.data + pos, text, count);
+    entry.data[1] = pos + count;
+    removeLogEntriesInsideRect(x,y,width,height);
+    pushLogIfUnique(entry);
+}
+
 void tft_logger::writeUint16(uint8_t *buffer, uint8_t &pos, uint16_t value) {
     buffer[pos++] = (value >> 8) & 0xFF;
     buffer[pos++] = value & 0xFF;
@@ -260,6 +281,7 @@ void tft_logger::fillScreen(int32_t color) {
     }
     if (isSleeping) return;
     BRUCE_TFT_DRIVER::fillScreen(color);
+    restoreLogger();
 }
 
 void tft_logger::imageToBin(uint8_t fs, String file, int x, int y, bool center, int Ms) {

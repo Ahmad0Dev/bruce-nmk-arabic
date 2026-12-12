@@ -13,12 +13,15 @@ void ScriptsMenu::optionsMenu() {
         return;
     }
 
-    options = getScriptsOptionsList("", false);
-
-    options.push_back({"Load...", run_bjs_script});
-    addOptionToMainMenu();
-
-    loopOptions(options, MENU_TYPE_SUBMENU, "Scripts");
+    int index = 0;
+    returnToMenu = false;
+    while (!returnToMenu && interpreter_state < 0) {
+        auto scriptOptions = getScriptsOptionsList("", false);
+        scriptOptions.push_back({"Load...", run_bjs_script});
+        scriptOptions.push_back({"Main Menu", backToMenu});
+        index = loopOptions(scriptOptions, MENU_TYPE_SUBMENU, "Scripts", index);
+        if (index < 0) break;
+    }
 #endif
 }
 

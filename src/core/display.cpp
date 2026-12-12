@@ -8,6 +8,9 @@
 #include <JPEGDecoder.h>
 #include <interface.h> //for charging ischarging to print charging indicator
 #include <memory>
+#if defined(ESP32)
+#include <esp_heap_caps.h>
+#endif
 
 #define MAX_MENU_SIZE (int)(tftHeight / 25)
 
@@ -18,14 +21,13 @@ bool arUI() { return bruceConfig.arabicUI != 0; }
 
 // Translate a UI string when the Arabic UI is on. Falls back to the original text.
 String arTr(const String &s) {
-    if (!arUI() || s.length() < 2 || s.length() > 120) return s;
-    const char *t = arLookup(s.c_str());
-    if (t) return String(t);
+    if (!arUI() || s.length() < 2) return s;
+    char translated[400];
+    if (arLookup(s.c_str(), translated, sizeof(translated))) return String(translated);
     String k = s;
     k.trim();
     if (k.length() != s.length()) {
-        t = arLookup(k.c_str());
-        if (t) return String(t);
+        if (arLookup(k.c_str(), translated, sizeof(translated))) return String(translated);
     }
     // "Key: value" labels (Sound: ON, Frequency: 433.92 ...)
     int p = k.indexOf(':');
@@ -34,10 +36,16 @@ String arTr(const String &s) {
         String right = k.substring(p + 1);
         left.trim();
         right.trim();
-        const char *tl = arLookup(left.c_str());
-        if (tl) {
-            const char *tr = right.length() ? arLookup(right.c_str()) : nullptr;
-            return String(tl) + ": " + (tr ? String(tr) : right);
+        bool found = arLookup(left.c_str(), translated, sizeof(translated));
+        if (!found) found = arLookup((left + ": ").c_str(), translated, sizeof(translated));
+        if (!found) found = arLookup((left + ":").c_str(), translated, sizeof(translated));
+        if (found) {
+            String label(translated);
+            label.trim();
+            if (label.endsWith(":")) label.remove(label.length() - 1);
+            label.trim();
+            bool valueFound = right.length() && arLookup(right.c_str(), translated, sizeof(translated));
+            return label + ": " + (valueFound ? String(translated) : right);
         }
     }
     return s;
@@ -56,13 +64,24 @@ String arTrMsg(const String &s) {
         if (cut <= 1) break;
         String head = k.substring(0, cut);
         head.trim();
-        const char *tr = arLookup(head.c_str());
-        if (tr) return String(tr) + k.substring(cut);
+        char translated[400];
+        if (arLookup(head.c_str(), translated, sizeof(translated))) return String(translated) + k.substring(cut);
     }
     return s;
 }
 
-bool arIsArabic(const String &s) { return arUI() && arHasArabic(s.c_str()); }
+// Language controls translation, not whether an Arabic filename can be rendered correctly.
+bool arIsArabic(const String &s) { return arHasArabic(s.c_str()); }
+
+void drawUiString(const String &text, int x, int y, int width, uint8_t align) {
+    String label = arTrMsg(text);
+    if (width <= 0) width = tftWidth - x - BORDER_OFFSET_FROM_SCREEN_EDGE;
+    if (arIsArabic(label)) {
+        arDrawLine(label, x, y, width, align, tft.getTextColor(), tft.getTextBgColor());
+    } else if (align == 0) tft.drawRightString(label, x + width, y);
+    else if (align == 1) tft.drawCentreString(label, x + width / 2, y);
+    else tft.drawString(label, x, y);
+}
 
 static inline uint16_t arBlend(uint16_t fg, uint16_t bg, uint8_t a) { // a: 0..15
     int r = (((fg >> 11) & 0x1F) * a + ((bg >> 11) & 0x1F) * (15 - a)) / 15;
@@ -73,35 +92,70 @@ static inline uint16_t arBlend(uint16_t fg, uint16_t bg, uint8_t a) { // a: 0..1
 
 // Draws one shaped/reordered line inside the box (x, y, w, lineH) and fills the box with bg.
 // align: 0 = right, 1 = center, 2 = left. Returns the text width in pixels.
-int arDrawLine(const String &s, int x, int y, int w, uint8_t align, uint16_t fg, uint16_t bg, uint8_t font) {
-    static uint8_t cov[320 * AR_LINE_H_BIG];
-    static uint16_t px[320 * AR_LINE_H_BIG];
-    static uint16_t vis[AR_MAX_CP];
+int arDrawLine(const String &s, int x, int y, int w, uint8_t align, uint16_t fg, uint16_t bg, uint8_t font, int scroll) {
+    uint16_t vis[AR_MAX_CP];
     if (x < 0) {
         w += x;
         x = 0;
     }
-    if (w > 320) w = 320;
+    w = min(w, min(320, tftWidth - x));
     if (w <= 0) return 0;
     int h = arLineH(font);
+    // The remote canvas receives one logical-text command, independent of the physical rendering path.
+    // Its browser font is an approximation, not a framebuffer capture of these glyphs.
+    tft.logArabicText(s.c_str(), x, y, w, h, fg, bg, align, scroll);
     size_t n = arPrepare(s.c_str(), vis, AR_MAX_CP);
     int tw = arWidth(vis, n, font);
+    // Static labels visibly indicate clipping. Selected menu rows can scroll over the complete visual run.
+    if (tw > w && scroll < 0 && n > 3) {
+        size_t drop = 0;
+        uint16_t dots[3] = {'.', '.', '.'};
+        const int ellipsisW = arWidth(dots, 3, font);
+        while (drop < n && arWidth(vis + drop, n - drop, font) + ellipsisW > w) ++drop;
+        size_t keep = min(n - drop, (size_t)AR_MAX_CP - 3);
+        memmove(vis + 3, vis + n - keep, keep * sizeof(uint16_t));
+        memcpy(vis, dots, sizeof(dots));
+        n = keep + 3;
+        tw = arWidth(vis, n, font);
+    }
     int ox = align == 0 ? w - tw : align == 1 ? (w - tw) / 2 : 0;
-    if (tw > w) ox = w - tw; // keep the beginning (right side) visible
-    memset(cov, 0, (size_t)w * h);
-    arRender(vis, n, cov, w, h, ox, font);
+    if (tw > w) ox = w - tw + max(0, min(scroll, tw - w));
     uint16_t pal[16];
     for (int i = 0; i < 16; i++) pal[i] = arBlend(fg, bg, i);
-    for (int i = 0; i < w * h; i++) px[i] = pal[cov[i]];
+    // The old static coverage/pixel arrays reserved 24,960 bytes of internal RAM permanently.
+    // Keep the fast full-line rendering in PSRAM only, and fall back to a bounded scanline on small boards.
+    uint8_t *scratch = nullptr;
+#if defined(ESP32)
+    scratch = (uint8_t *)heap_caps_malloc((size_t)w * h * 3, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+#endif
     bool sw = tft.getSwapBytes();
     tft.setSwapBytes(true);
-    tft.pushImage(x, y, w, h, px);
+    if (scratch) {
+        uint8_t *cov = scratch;
+        uint16_t *px = (uint16_t *)(scratch + w * h);
+        memset(cov, 0, (size_t)w * h);
+        arRender(vis, n, cov, w, h, ox, font);
+        for (int i = 0; i < w * h; i++) px[i] = pal[cov[i]];
+        tft.pushImage(x, y, w, h, px);
+#if defined(ESP32)
+        heap_caps_free(scratch);
+#endif
+    } else {
+        uint8_t cov[320];
+        uint16_t px[320];
+        for (int row = 0; row < h; ++row) {
+            memset(cov, 0, (size_t)w);
+            arRender(vis, n, cov, w, 1, ox, font, row);
+            for (int col = 0; col < w; ++col) px[col] = pal[cov[col]];
+            tft.pushImage(x, y + row, w, 1, px);
+        }
+    }
     tft.setSwapBytes(sw);
     return tw > w ? w : tw;
 }
 
 int arTextWidth(const String &s, uint8_t font) {
-    static uint16_t vis[AR_MAX_CP];
+    uint16_t vis[AR_MAX_CP];
     size_t n = arPrepare(s.c_str(), vis, AR_MAX_CP);
     return arWidth(vis, n, font);
 }
@@ -130,6 +184,19 @@ static std::vector<String> arWrap(const String &text, int maxW) {
                 lines.push_back(cur);
                 cur = word;
             } else cur = cand;
+            // A filename/URL without spaces must also wrap, always on UTF-8 boundaries.
+            while (arTextWidth(cur, AR_FONT_SMALL) > maxW || arUtf8Count(cur.c_str()) > AR_MAX_CP) {
+                size_t fit = 0, next = 0;
+                while (cur[next]) {
+                    next = arUtf8Next(cur.c_str(), next);
+                    String piece = cur.substring(0, next);
+                    if (arTextWidth(piece, AR_FONT_SMALL) > maxW || arUtf8Count(piece.c_str()) > AR_MAX_CP) break;
+                    fit = next;
+                }
+                if (!fit) fit = arUtf8Next(cur.c_str(), 0);
+                lines.push_back(cur.substring(0, fit));
+                cur = cur.substring(fit);
+            }
         }
         if (brk && cur.length()) {
             lines.push_back(cur);
@@ -175,6 +242,32 @@ bool __attribute__((weak)) isCharging() { return hal_gauge_is_charging(); }
 ** Description:   Scroll large texts into screen
 ***************************************************************************************/
 void displayScrollingText(const String &text, Opt_Coord &coord, bool highlight) {
+    String translated = arTr(text);
+    if (arIsArabic(translated)) {
+        static String previous;
+        static uint32_t started = 0, lastDraw = 0;
+        static int previousY = -1;
+        const uint32_t now = millis();
+        if (translated != previous || previousY != coord.y) {
+            previous = translated;
+            previousY = coord.y;
+            started = now;
+            lastDraw = 0;
+        }
+        const int width = coord.pixelWidth ? coord.pixelWidth : min(320, tftWidth - (int)coord.x - BORDER_PAD_X);
+        const int overflow = arTextWidth(translated) - width;
+        if (overflow <= 0 || now - lastDraw < 50) return;
+        // Pause at both ends, and move in pixels instead of slicing a shaped UTF-8 string.
+        const uint32_t travel = (uint32_t)overflow * 35;
+        const uint32_t phase = (now - started) % (2 * travel + 1600);
+        int offset = phase < 800 ? 0 : phase < travel + 800 ? (phase - 800) / 35 :
+                     phase < travel + 1600 ? overflow : overflow - (phase - travel - 1600) / 35;
+        arDrawLine(translated, coord.x, coord.y, width, 0,
+                   highlight ? coord.bgcolor : coord.fgcolor,
+                   highlight ? coord.fgcolor : coord.bgcolor, AR_FONT_SMALL, offset);
+        lastDraw = now;
+        return;
+    }
     int len = text.length();
     String displayText = text + "        "; // Add spaces for smooth looping
     int scrollLen = len + 8;                // Full text plus space buffer
@@ -220,9 +313,9 @@ void TouchFooter(uint16_t color) {
     );
     tft.setTextColor(color);
     tft.setTextSize(FM);
-    tft.drawCentreString("PREV", tftWidth / 6, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
-    tft.drawCentreString("SEL", tftWidth / 2, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
-    tft.drawCentreString("NEXT", 5 * tftWidth / 6, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
+    drawUiString("PREV", 0, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
+    drawUiString("SEL", tftWidth / 3, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
+    drawUiString("NEXT", 2 * tftWidth / 3, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
 #endif
 }
 /***************************************************************************************
@@ -240,9 +333,9 @@ void MegaFooter(uint16_t color) {
     );
     tft.setTextColor(color);
     tft.setTextSize(FM);
-    tft.drawCentreString("Exit", tftWidth / 6, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
-    tft.drawCentreString("UP", tftWidth / 2, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
-    tft.drawCentreString("DOWN", 5 * tftWidth / 6, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, 1);
+    drawUiString("Exit", 0, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
+    drawUiString("UP", tftWidth / 3, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
+    drawUiString("DOWN", 2 * tftWidth / 3, tftHeight + BORDER_OFFSET_FROM_SCREEN_EDGE - 1, tftWidth / 3, 1);
 }
 
 /***************************************************************************************
@@ -390,7 +483,11 @@ void drawButton(
         tft.drawRoundRect(x, y, w, h, 5, color);
     }
     tft.setTextColor(inverted ? TFT_BLACK : color);
-    tft.drawString(text, x + w / 2, y + h);
+    String label = arTr(text);
+    if (arIsArabic(label))
+        arDrawLine(label, x + 3, y + (h - AR_LINE_H) / 2, w - 6, 1,
+                   inverted ? TFT_BLACK : color, inverted ? color : TFT_BLACK);
+    else tft.drawString(label, x + w / 2, y + h);
 }
 
 int8_t displayMessage(
@@ -405,18 +502,28 @@ int8_t displayMessage(
     tft.setTextDatum(TC_DATUM);
 
     // Handle newline characters in message
-    String msg = String(message);
+    String msg = arTrMsg(String(message));
+    if (arIsArabic(msg)) {
+        const auto lines = arWrap(msg, tftWidth - 2 * BORDER_PAD_X);
+        const int blockHeight = lines.size() * AR_LINE_H;
+        int arY = max(BORDER_PAD_Y, (tftHeight - blockHeight) / 2 - 10);
+        for (const auto &line : lines) {
+            if (arY + AR_LINE_H > tftHeight - (LH * FM + 8)) break;
+            arDrawLine(line, BORDER_PAD_X, arY, tftWidth - 2 * BORDER_PAD_X, 1, color, bruceConfig.bgColor);
+            arY += AR_LINE_H;
+        }
+    }
     int y = tftHeight / 2 - 20;
     int start = 0;
     int end = msg.indexOf('\n');
 
-    while (end != -1) {
+    while (!arIsArabic(msg) && end != -1) {
         tft.drawString(msg.substring(start, end), tftWidth / 2, y);
         y += FM * LH;
         start = end + 1;
         end = msg.indexOf('\n', start);
     }
-    tft.drawString(msg.substring(start), tftWidth / 2, y);
+    if (!arIsArabic(msg)) tft.drawString(msg.substring(start), tftWidth / 2, y);
 
     tft.setTextDatum(BC_DATUM);
     int16_t buttonHeight = LH * FM + 4;
@@ -424,6 +531,7 @@ int8_t displayMessage(
     int16_t buttonWidth = tftWidth / 3 - BORDER_PAD_X;
 
     int8_t totalButtons = (leftButton ? 1 : 0) + (centerButton ? 1 : 0) + (rightButton ? 1 : 0);
+    if (totalButtons == 0) { tft.setTextDatum(oldTextDatum); return -1; }
     int8_t selected = 0; // Start at first available button
     bool redraw = true;
 
@@ -552,8 +660,7 @@ void padprintf(int16_t padx, const char *format, ...) {
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
 
-    tft.setCursor(padx * BORDER_PAD_X, tft.getCursorY());
-    tft.printf("%s", buffer);
+    padprint(String(buffer), padx);
 }
 void padprintf(const char *format, ...) {
     char buffer[64];
@@ -562,17 +669,33 @@ void padprintf(const char *format, ...) {
     vsnprintf(buffer, sizeof(buffer), format, args);
     va_end(args);
 
-    tft.setCursor(BORDER_PAD_X, tft.getCursorY());
-    tft.printf("%s", buffer);
+    padprint(String(buffer), 1);
 }
 
 void padprint(const String &s, int16_t padx) {
+    String label = arTrMsg(s);
+    if (arIsArabic(label)) {
+        int x = padx * BORDER_PAD_X;
+        int y = tft.getCursorY();
+        const auto lines = arWrap(label, tftWidth - x - BORDER_PAD_X);
+        for (size_t i = 0; i < lines.size(); ++i) {
+            if (y + AR_LINE_H > tftHeight) break;
+            // print() is a fragment API: preserve its left cursor anchor for subsequent native prints.
+            // Complete right-aligned lines use padprintln().
+            const int width = min(arTextWidth(lines[i]), tftWidth - x - BORDER_PAD_X);
+            const int drawn = arDrawLine(lines[i], x, y, width, 2,
+                                        tft.getTextColor(), tft.getTextBgColor());
+            if (i + 1 < lines.size()) y += AR_LINE_H;
+            else if (s.endsWith("\n")) tft.setCursor(x, y + AR_LINE_H);
+            else tft.setCursor(x + drawn, y);
+        }
+        return;
+    }
     tft.setCursor(padx * BORDER_PAD_X, tft.getCursorY());
     tft.print(s);
 }
 void padprint(const char str[], int16_t padx) {
-    tft.setCursor(padx * BORDER_PAD_X, tft.getCursorY());
-    tft.print(str);
+    padprint(String(str), padx);
 }
 void padprint(char c, int16_t padx) {
     tft.setCursor(padx * BORDER_PAD_X, tft.getCursorY());
@@ -750,6 +873,7 @@ int loopOptions(
         if (firstEnabled < 0) return -1;
         index = firstEnabled;
     }
+    RemoteMenuScope remoteMenu(options, menuType, subText, index);
 
     Opt_Coord coord;
     bool redraw = true;
@@ -924,7 +1048,7 @@ int loopOptions(
 
         if (menuType == MENU_TYPE_REGULAR) {
             String txt = options[index].label;
-            if (!arIsArabic(arTr(txt))) displayScrollingText(txt, coord, true);
+            displayScrollingText(txt, coord, true);
         }
 #ifdef HAS_3_BUTTONS
         if (EscPress && PrevPress) EscPress = false;
@@ -1042,23 +1166,26 @@ int loopOptions(
             vTaskDelay(10 / portTICK_PERIOD_MS);
         }
 
-        /* Select and run function
-        forceMenuOption is set by a SerialCommand to force a selection within the menu
-        */
+        // Remote selections belong to this exact live menu scope.
         // Prevent immediate selection if the SEL button was already being held when the menu opened.
         // Allow a short grace period for the user to release the button first.
         static const unsigned long MENU_SELECT_IGNORE_MS = 600; // ms to ignore SEL after menu opens
 
-        if (forceMenuOption >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
+        remoteMenu.updateIndex(index);
+        const int forced = remoteMenu.takeSelection();
+        if (forced >= 0 || (millis() - menuOpenTs > MENU_SELECT_IGNORE_MS && check(SelPress))) {
             uint16_t chosen = index;
-            if (forceMenuOption >= 0) {
-                chosen = forceMenuOption;
-                forceMenuOption = -1; // reset SerialCommand navigation option
+            if (forced >= 0) {
+                chosen = forced;
                 Serial.print("Forcely ");
             }
             if (chosen >= options.size() || !options[chosen].enabled) continue;
             Serial.println("Selected: " + String(options[chosen].label));
-            options[chosen].operation();
+            index = chosen;
+            // A callback can replace the same options vector while it runs. Keep its target alive locally.
+            auto operation = options[chosen].operation;
+            remoteMenu.suspend();
+            if (operation) operation();
             break;
         }
         // interpreter_start -> running the interpreter
@@ -1221,7 +1348,7 @@ Opt_Coord drawOptions(
         int16_t cursorY = tft.getCursorY();
         tft.fillRect(boxX + 2, cursorY, boxW - 4, FM * LH + 4, bgcolor);
         tft.setTextColor(getColorVariation(fgcolor), bgcolor);
-        tft.drawCentreString("-- Page Up --", boxX + boxW / 2, cursorY + 4, 1);
+        drawUiString("-- Page Up --", boxX + 4, cursorY + 4, boxW - 8, 1);
         s_pageUpVisible = true;
         s_pageUpX = boxX;
         s_pageUpY = cursorY;
@@ -1262,10 +1389,11 @@ Opt_Coord drawOptions(
                                 : options[i].hasColor ? options[i].color
                                                       : fgcolor;
                 if (i == index) {
-                    coord.x = boxX + BORDER_OFFSET_FROM_SCREEN_EDGE + FM * LW;
-                    coord.y = cursorY + 4;
+                    coord.x = boxX + 6;
+                    coord.y = cursorY + 2;
+                    coord.pixelWidth = boxW - 12;
                     coord.size = (boxW - 10) / (LW * FM) - 1;
-                    coord.fgcolor = options[i].hasColor ? options[i].color : fgcolor;
+                    coord.fgcolor = arHl;
                     coord.bgcolor = bgcolor;
                     arDrawLine(arLabel, boxX + 6, cursorY + 2, boxW - 12, 0, bgcolor, arHl, AR_FONT_SMALL);
                 } else {
@@ -1309,7 +1437,7 @@ Opt_Coord drawOptions(
         int16_t cursorY = tft.getCursorY();
         tft.fillRect(boxX + 2, cursorY, boxW - 4, FM * LH + 4, bgcolor);
         tft.setTextColor(getColorVariation(fgcolor), bgcolor);
-        tft.drawCentreString("-- Page Down --", boxX + boxW / 2, cursorY + 4, 1);
+        drawUiString("-- Page Down --", boxX + 4, cursorY + 4, boxW - 8, 1);
         s_pageDownVisible = true;
         s_pageDownX = boxX;
         s_pageDownY = cursorY;
@@ -1667,6 +1795,11 @@ void printSubtitle(const String &subtitle, bool withLine) {
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             tft.setTextSize(FP);
             tft.setCursor(BORDER_PAD_X, y + AR_LINE_H + 2);
+            if (withLine) {
+                int width = min(arTextWidth(arT), tftWidth - 2 * BORDER_PAD_X);
+                tft.drawFastHLine((tftWidth - width) / 2, y + AR_LINE_H + 1, width, bruceConfig.priColor);
+                tft.setCursor(BORDER_PAD_X, y + AR_LINE_H + 4);
+            }
             return;
         }
     }
@@ -1691,7 +1824,7 @@ void printFootnote(const String &text) {
         String arT = arTrMsg(text);
         if (arIsArabic(arT)) {
             arDrawLine(
-                arT, BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H + 2, tftWidth - 2 * BORDER_PAD_X, 2,
+                arT, BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H + 2, tftWidth - 2 * BORDER_PAD_X, 0,
                 bruceConfig.priColor, bruceConfig.bgColor, AR_FONT_SMALL
             );
             return;
@@ -2522,7 +2655,49 @@ bool drawImg(
 PNG *png = nullptr;
 // Optional pointer to write decoded lines into a cached BIN file
 static File *pngBinOut = nullptr;
+static bool pngCacheWriteOk = true;
 static bool pngCacheOnly = false;
+// Versioned cache: both the PNG bytes and the alpha-compositing background must still match.
+struct PngCacheHeader {
+    uint32_t magic = 0x324B4D4E; // "NMK2", invalidates the old four-byte unversioned cache
+    uint32_t sourceSize = 0;
+    uint32_t sourceCrc = 0;
+    uint16_t width = 0;
+    uint16_t height = 0;
+    uint16_t background = 0;
+    uint16_t reserved = 0;
+};
+static_assert(sizeof(PngCacheHeader) == 20, "Stable PNG cache header");
+
+static bool pngSourceIdentity(FS &fs, const String &filename, PngCacheHeader &header) {
+    File source = fs.open(filename, FILE_READ);
+    if (!source || source.isDirectory()) return false;
+    header.sourceSize = source.size();
+    header.background = bruceConfig.bgColor;
+    uint32_t crc = 0xFFFFFFFFu;
+    uint8_t buffer[256];
+    size_t total = 0;
+    while (source.available()) {
+        size_t n = source.read(buffer, sizeof(buffer));
+        if (!n) break;
+        total += n;
+        for (size_t i = 0; i < n; ++i) {
+            crc ^= buffer[i];
+            for (int bit = 0; bit < 8; ++bit) crc = (crc >> 1) ^ (0xEDB88320u & (0u - (crc & 1u)));
+        }
+    }
+    source.close();
+    header.sourceCrc = ~crc;
+    return header.sourceSize > 0 && total == header.sourceSize;
+}
+
+static bool validPngCache(const PngCacheHeader &saved, const PngCacheHeader &source, size_t fileSize) {
+    return saved.magic == source.magic && saved.reserved == 0 &&
+           saved.sourceSize == source.sourceSize && saved.sourceCrc == source.sourceCrc &&
+           saved.background == source.background && saved.width > 0 && saved.width <= MAX_IMAGE_WIDTH &&
+           saved.height > 0 && saved.height <= 4096 &&
+           fileSize == sizeof(PngCacheHeader) + (size_t)saved.width * saved.height * sizeof(uint16_t);
+}
 // Optionally use heap capabilities on ESP32 to pick the best memory region for the decoder
 #if defined(ESP32)
 #include <esp_heap_caps.h>
@@ -2563,7 +2738,10 @@ int PNGDraw(PNGDRAW *pDraw) {
         tft.drawPixel(0, 0, 0);
         tft.pushImage(xpos, ypos + pDraw->y, pDraw->iWidth, 1, usPixels);
     }
-    if (pngBinOut) { pngBinOut->write((uint8_t *)usPixels, pDraw->iWidth * sizeof(uint16_t)); }
+    if (pngBinOut) {
+        size_t bytes = pDraw->iWidth * sizeof(uint16_t);
+        if (pngBinOut->write((uint8_t *)usPixels, bytes) != bytes) pngCacheWriteOk = false;
+    }
     return 1;
 }
 
@@ -2589,17 +2767,18 @@ static bool ensureTmpDir(FS &fs, const String &binPath) {
     return fs.mkdir(dir);
 }
 
-// Render a previously cached BIN (RGB565 LE with 2-byte width/height header)
-static bool drawPngBin(FS &fs, const String &binPath, int x, int y, bool center) {
+// The payload is RGB565 in PNG_RGB565_BIG_ENDIAN order; the native little-endian header is versioned.
+static bool drawPngBin(FS &fs, const String &binPath, const PngCacheHeader &source, int x, int y, bool center) {
     File f = fs.open(binPath, FILE_READ);
     if (!f) return false;
 
-    uint16_t w = 0, h = 0;
-    if (f.read((uint8_t *)&w, sizeof(uint16_t)) != sizeof(uint16_t) ||
-        f.read((uint8_t *)&h, sizeof(uint16_t)) != sizeof(uint16_t)) {
+    PngCacheHeader header;
+    if (f.read((uint8_t *)&header, sizeof(header)) != sizeof(header) || !validPngCache(header, source, f.size())) {
         f.close();
         return false;
     }
+    if (pngCacheOnly) { f.close(); return true; }
+    const uint16_t w = header.width, h = header.height;
 
     if (center) {
         x = x + (tftWidth - w) / 2;
@@ -2636,9 +2815,10 @@ bool drawPNG(FS &fs, const String &filename, int x, int y, bool center) {
     uint32_t dt = millis();
 
     String binPath = buildPngBinPath(filename);
+    PngCacheHeader source;
+    if (!pngSourceIdentity(fs, filename, source)) return false;
     if (fs.exists(binPath)) {
-        if (pngCacheOnly) return true; // cache already ready
-        if (drawPngBin(fs, binPath, x, y, center)) return true;
+        if (drawPngBin(fs, binPath, source, x, y, center)) return true;
         fs.remove(binPath); // stale cache, fall back to decode
     }
 
@@ -2671,35 +2851,45 @@ bool drawPNG(FS &fs, const String &filename, int x, int y, bool center) {
         // png->getHeight(), png->getBpp(), png->getPixelType());
 
         File binFile;
-        if (ensureTmpDir(fs, binPath)) {
-            binFile = fs.open(binPath, FILE_WRITE);
+        const String pendingPath = binPath + ".new";
+        source.width = png->getWidth();
+        source.height = png->getHeight();
+        const bool dimensionsOk = source.width > 0 && source.width <= MAX_IMAGE_WIDTH &&
+                                  source.height > 0 && source.height <= 4096;
+        pngCacheWriteOk = true;
+        if (dimensionsOk && ensureTmpDir(fs, binPath)) {
+            binFile = fs.open(pendingPath, FILE_WRITE);
             if (binFile) {
-                uint16_t w = png->getWidth();
-                uint16_t h = png->getHeight();
-                binFile.write((uint8_t *)&w, sizeof(uint16_t));
-                binFile.write((uint8_t *)&h, sizeof(uint16_t));
+                pngCacheWriteOk = binFile.write((uint8_t *)&source, sizeof(source)) == sizeof(source);
                 pngBinOut = &binFile;
             }
         }
 
+        xpos = x;
+        ypos = y;
         if (center) {
             xpos = x + (tftWidth - png->getWidth()) / 2;
             ypos = y + (tftHeight - png->getHeight()) / 2;
         }
 
-        if (png->getWidth() > MAX_IMAGE_WIDTH) {
-            Serial.println("Image too wide for allocated line buffer size!");
+        if (!dimensionsOk) {
+            Serial.println("Invalid PNG dimensions!");
+            rc = -1;
         } else {
             rc = png->decode(NULL, 0);
-            png->close();
         }
+        png->close();
 
         if (pngBinOut) {
             pngBinOut->close();
             pngBinOut = nullptr;
-        } else {
-            if (fs.exists(binPath) && rc != PNG_SUCCESS) fs.remove(binPath);
         }
+        if (rc == PNG_SUCCESS && pngCacheWriteOk && fs.exists(pendingPath)) {
+            File verify = fs.open(pendingPath, FILE_READ);
+            bool complete = verify && validPngCache(source, source, verify.size());
+            verify.close();
+            if (!complete || !fs.rename(pendingPath, binPath)) fs.remove(pendingPath);
+        } else if (fs.exists(pendingPath)) fs.remove(pendingPath);
         if (rc != PNG_SUCCESS && fs.exists(binPath)) { fs.remove(binPath); }
 
         // How long did rendering take...

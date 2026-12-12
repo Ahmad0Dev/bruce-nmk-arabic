@@ -5,9 +5,11 @@
 #include "modules/ir/ir_read.h"
 #include <ArduinoJson.h>
 #include <globals.h>
+#include <memory>
 
 uint32_t irCallback(cmd *c) {
     serialDevice->println("Turning off IR LED");
+    pinMode(bruceConfigPins.irTx, OUTPUT);
     digitalWrite(bruceConfigPins.irTx, LED_OFF);
     return true;
 }
@@ -18,20 +20,14 @@ uint32_t irRxCallback(cmd *c) {
     Argument arg = cmd.getArgument("raw");
     bool raw = arg.isSet();
 
-    IrRead *i = NULL; // avoid calling the constructor here
-
-    if (raw) {
-        i = new IrRead(true, true); // true -> headless mode, true = raw mode
-    } else {
-        i = new IrRead(true); // true -> headless mode
-    }
+    std::unique_ptr<IrRead> i(new (std::nothrow) IrRead(true, raw));
+    if (!i) { serialDevice->println("ERR: Insufficient memory"); return false; }
 
     serialDevice->println("Waiting for signal...");
     String r = i->loop_headless(10); // 10s timeout
     if (r.length() == 0) return false;
 
     serialDevice->println(r);
-    delete i;
     return true;
 }
 

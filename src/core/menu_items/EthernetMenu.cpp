@@ -9,14 +9,26 @@
 #include "modules/ethernet/MACFlooding.h"
 
 void EthernetMenu::start_ethernet() {
+    if (eth != nullptr) { eth->stop(); delete eth; eth = nullptr; }
     eth = new EthernetHelper();
     if (!eth->setup()) {
         displayError("W5500 not found");
+        eth->stop();
         delete eth;
         eth = nullptr;
         return;
     }
-    while (!eth->is_connected()) { delay(100); }
+    uint32_t started = millis();
+    while (!eth->is_connected()) {
+        if (check(EscPress) || millis() - started >= 15000) {
+            eth->stop();
+            delete eth;
+            eth = nullptr;
+            displayError("Ethernet connection cancelled");
+            return;
+        }
+        delay(50);
+    }
 }
 
 void EthernetMenu::optionsMenu() {

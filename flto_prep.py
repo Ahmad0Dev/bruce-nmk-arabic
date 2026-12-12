@@ -6,5 +6,7 @@ Import("env")
 # Prebuilt ESP-IDF archives (libfreertos.a etc.) are regular objects and
 # participate in LTO linking transparently.
 flags = env.get("LINKFLAGS", [])
-if "-fno-lto" in flags:
-    env.Replace(LINKFLAGS=[f for f in flags if f != "-fno-lto"])
+# Link-only parallelism: reuse existing objects and run up to 12 LTRANS jobs.
+# No compile optimization flags or feature gates are changed here.
+flags = [f for f in flags if f != "-fno-lto" and f != "-flto" and not str(f).startswith("-flto=")]
+env.Replace(LINKFLAGS=flags + ["-flto=12"])

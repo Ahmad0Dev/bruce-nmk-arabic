@@ -25,7 +25,7 @@
 #include <ETH.h>
 #endif
 #include <globals.h>
-#include <sstream>
+#include "core/ascii_stream.h"
 void run_arp_scanner() {
 #if !defined(LITE_VERSION)
     // Prefer the Arduino ETH netif, fall back to legacy key-based lookup
@@ -253,12 +253,12 @@ ScanHostMenu:
 }
 
 bool ARPScanner::macStringToByteArray(const std::string &macStr, uint8_t macArray[6]) {
-    std::istringstream iss(macStr);
+    bruce_ascii::Reader iss(macStr);
     std::string byteStr;
     int byteCount = 0;
 
     // Remove delimiters and convert to byte array
-    while (std::getline(iss, byteStr, ':') || std::getline(iss, byteStr, '-')) {
+    while (bruce_ascii::getline(iss, byteStr, ':') || bruce_ascii::getline(iss, byteStr, '-')) {
         if (byteCount >= 6) {
             // More than 6 bytes; invalid MAC address
             return false;

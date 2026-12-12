@@ -19,7 +19,7 @@ FS *BruceTheme::themeFS(void) {
 }
 bool BruceTheme::openThemeFile(FS *fs, String filepath, bool overwriteConfigSettings) {
 
-    if (fs == nullptr) return true;
+    if (fs == nullptr) return false;
     if (!fs->exists(filepath)) return false;
     File file;
     file = fs->open(filepath, FILE_READ);
@@ -38,6 +38,18 @@ bool BruceTheme::openThemeFile(FS *fs, String filepath, bool overwriteConfigSett
         return false;
     }
     themePath = filepath;
+    // A theme must not inherit missing icon flags/paths from the previous theme.
+    theme = themeInfo();
+    // PNGs with alpha are cached against the selected background, so apply it before pre-caching.
+    if (overwriteConfigSettings) {
+        uint16_t primary = bruceConfig.priColor;
+        uint16_t secondary = bruceConfig.secColor;
+        uint16_t background = bruceConfig.bgColor;
+        if (!jsonDoc["priColor"].isNull()) primary = strtoul(jsonDoc["priColor"], nullptr, 16);
+        if (!jsonDoc["secColor"].isNull()) secondary = strtoul(jsonDoc["secColor"], nullptr, 16);
+        if (!jsonDoc["bgColor"].isNull()) background = strtoul(jsonDoc["bgColor"], nullptr, 16);
+        _setUiColor(primary, &secondary, &background);
+    }
     String baseThemePath = filepath.substring(0, filepath.lastIndexOf('/')) + "/";
 
     ThemeEntry entries[] = {
@@ -84,15 +96,6 @@ bool BruceTheme::openThemeFile(FS *fs, String filepath, bool overwriteConfigSett
     if (!_th["gifDuration"].isNull()) { theme.gifDuration = _th["gifDuration"].as<int>(); }
 
     if (overwriteConfigSettings) {
-        uint16_t _priColor = bruceConfig.priColor;
-        uint16_t _secColor = bruceConfig.secColor;
-        uint16_t _bgColor = bruceConfig.bgColor;
-
-        if (!_th["priColor"].isNull()) { _priColor = strtoul(_th["priColor"], nullptr, 16); }
-        if (!_th["secColor"].isNull()) { _secColor = strtoul(_th["secColor"], nullptr, 16); }
-        if (!_th["bgColor"].isNull()) { _bgColor = strtoul(_th["bgColor"], nullptr, 16); }
-        _setUiColor(_priColor, &_secColor, &_bgColor);
-
 #ifdef HAS_RGB_LED
         if (!_th["ledBright"].isNull()) { bruceConfig.ledBright = _th["ledBright"].as<int>(); }
         if (!_th["ledColor"].isNull()) { bruceConfig.ledColor = strtoul(_th["ledColor"], nullptr, 16); }

@@ -1,4 +1,6 @@
 #include "configPins.h"
+#include "config_storage.h"
+#include <driver/gpio.h>
 #include "esp_mac.h"
 #include "sd_functions.h"
 #include <globals.h>
@@ -28,7 +30,10 @@ void BruceConfigPins::fromJson(JsonObject obj) {
     int count = 0;
     String mac = getMacAddress();
 
-    if (obj[mac].isNull()) return saveFile();
+    if (obj[mac].isNull()) {
+        saveFile();
+        return;
+    }
 
     JsonObject root = obj[mac].as<JsonObject>();
 
@@ -309,7 +314,7 @@ void BruceConfigPins::toJson(JsonObject obj) const {
     JsonObject _ST25R = root["ST25R_Pins"].to<JsonObject>();
     ST25R_bus.toJson(_ST25R);
 #endif
-    JsonObject _si2c = root["sys_i2c"].as<JsonObject>();
+    JsonObject _si2c = root["sys_i2c"].to<JsonObject>();
     sys_i2c.toJson(_si2c);
     JsonObject _di2c = root["i2c_bus"].to<JsonObject>();
     i2c_bus.toJson(_di2c);
@@ -327,30 +332,8 @@ void BruceConfigPins::toJson(JsonObject obj) const {
 }
 
 void BruceConfigPins::loadFile(JsonDocument &jsonDoc, bool checkFS) {
-    FS *fs;
-    if (checkFS) {
-        if (!getFsStorage(fs)) return;
-    } else {
-        if (checkLittleFsSize()) fs = &LittleFS;
-        else return;
-    }
-
-    if (!fs->exists(filepath)) return createFile();
-
-    File file;
-    file = fs->open(filepath, FILE_READ);
-    if (!file) {
-        log_e("Config pins file not found. Using default values");
-        return;
-    }
-
-    if (deserializeJson(jsonDoc, file)) {
-        log_e("Failed to read config pins file, using default configuration");
-        return;
-    }
-    file.close();
-
-    serializeJsonPretty(jsonDoc, Serial);
+    if (!readConfigJson(LittleFS, filepath, jsonDoc) && checkFS && sdcardMounted)
+        readConfigJson(SD, filepath, jsonDoc);
 }
 
 void BruceConfigPins::fromFile(bool checkFS) {
@@ -358,66 +341,49 @@ void BruceConfigPins::fromFile(bool checkFS) {
     loadFile(jsonDoc, checkFS);
 
     if (!jsonDoc.isNull()) fromJson(jsonDoc.as<JsonObject>());
+    else if (!LittleFS.exists(filepath) && !LittleFS.exists(String(filepath) + ".bak") &&
+             !LittleFS.exists(String(filepath) + ".tmp")) createFile();
     jsonDoc.clear();
 }
 
 void BruceConfigPins::createFile() {
     JsonDocument jsonDoc;
     toJson(jsonDoc.to<JsonObject>());
-    serializeJsonPretty(jsonDoc, Serial);
-
-    // Open file for writing
-    FS *fs = &LittleFS;
-    File file = fs->open(filepath, FILE_WRITE);
-    if (!file) {
-        log_e("Failed to open config file");
-        file.close();
-        return;
-    };
-
-    // Serialize JSON to file
-    if (serializeJsonPretty(jsonDoc, file) < 5) log_e("Failed to write config file");
-    else log_i("config file written successfully");
-
-    file.close();
-    jsonDoc.clear();
-
-    // don't try to mount SD Card if not previously mounted
-    if (sdcardMounted) copyToFs(LittleFS, SD, filepath, false);
+    _lastSaveSucceeded = writeConfigJsonAtomic(LittleFS, filepath, jsonDoc);
+    if (!_lastSaveSucceeded) log_e("Failed to save pin config; previous file retained");
+    else if (sdcardMounted && !writeConfigJsonAtomic(SD, filepath, jsonDoc))
+        log_e("Pin config saved internally; SD mirror update failed");
 }
 
-void BruceConfigPins::saveFile() {
+bool BruceConfigPins::saveFile() {
     JsonDocument jsonDoc;
-    loadFile(jsonDoc);
+    loadFile(jsonDoc, false);
 
-    if (jsonDoc.isNull()) return createFile();
+    if (jsonDoc.isNull()) {
+        createFile();
+        return _lastSaveSucceeded;
+    }
 
     jsonDoc.remove(getMacAddress());
     toJson(jsonDoc.as<JsonObject>());
 
-    // Open file for writing
-    FS *fs = &LittleFS;
-    File file = fs->open(filepath, FILE_WRITE);
-    if (!file) {
-        log_e("Failed to open config file");
-        return;
-    };
-
-    // Serialize JSON to file
-    if (serializeJsonPretty(jsonDoc, file) < 5) log_e("Failed to write config file");
-    else log_i("config file written successfully");
-
-    file.close();
-    jsonDoc.clear();
-    // don't try to mount SD Card if not previously mounted
-    if (sdcardMounted) copyToFs(LittleFS, SD, filepath, false);
+    _lastSaveSucceeded = writeConfigJsonAtomic(LittleFS, filepath, jsonDoc);
+    if (!_lastSaveSucceeded) log_e("Failed to save pin config; previous file retained");
+    else if (sdcardMounted && !writeConfigJsonAtomic(SD, filepath, jsonDoc))
+        log_e("Pin config saved internally; SD mirror update failed");
+    return _lastSaveSucceeded;
 }
 
 void BruceConfigPins::factoryReset() {
-    FS *fs = &LittleFS;
-    fs->rename(String(filepath), "/bak." + String(filepath).substring(1));
-    // don't try to mount SD Card if not previously mounted
-    if (sdcardMounted) SD.rename(String(filepath), "/bak." + String(filepath).substring(1));
+    auto resetStorage = [&](FS &fs) {
+        const String archived = "/bak." + String(filepath).substring(1);
+        if (fs.exists(archived)) fs.remove(archived);
+        fs.rename(filepath, archived);
+        fs.remove(String(filepath) + ".bak");
+        fs.remove(String(filepath) + ".tmp");
+    };
+    resetStorage(LittleFS);
+    if (sdcardMounted) resetStorage(SD);
 }
 
 void BruceConfigPins::validateConfig() {
@@ -451,7 +417,7 @@ void BruceConfigPins::setLoRaPins(SPIPins value) {
     saveFile();
 }
 void BruceConfigPins::setW5500Pins(SPIPins value) {
-    LoRa_bus = value;
+    W5500_bus = value;
     validateSpiPins(W5500_bus);
     saveFile();
 }
@@ -485,37 +451,37 @@ void BruceConfigPins::setSDCardPins(SPIPins value) {
     saveFile();
 }
 
-void BruceConfigPins::setSpiPins(SPIPins value) {
+void BruceConfigPins::setSpiPins(SPIPins &value) {
     validateSpiPins(value);
     saveFile();
 }
 
-void BruceConfigPins::setI2CPins(I2CPins value) {
+void BruceConfigPins::setI2CPins(I2CPins &value) {
     validateI2CPins(value);
     saveFile();
 }
 
-void BruceConfigPins::setUARTPins(UARTPins value) {
+void BruceConfigPins::setUARTPins(UARTPins &value) {
     validateUARTPins(value);
     saveFile();
 }
-void BruceConfigPins::validateSpiPins(SPIPins value) {
-    if (value.sck < 0 || value.sck > GPIO_PIN_COUNT) value.sck = GPIO_NUM_NC;
-    if (value.miso < 0 || value.miso > GPIO_PIN_COUNT) value.miso = GPIO_NUM_NC;
-    if (value.mosi < 0 || value.mosi > GPIO_PIN_COUNT) value.mosi = GPIO_NUM_NC;
-    if (value.cs < 0 || value.cs > GPIO_PIN_COUNT) value.cs = GPIO_NUM_NC;
-    if (value.io0 < 0 || value.io0 > GPIO_PIN_COUNT) value.io0 = GPIO_NUM_NC;
-    if (value.io2 < 0 || value.io2 > GPIO_PIN_COUNT) value.io2 = GPIO_NUM_NC;
+void BruceConfigPins::validateSpiPins(SPIPins &value) {
+    if (!GPIO_IS_VALID_GPIO(value.sck)) value.sck = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.miso)) value.miso = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.mosi)) value.mosi = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.cs)) value.cs = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.io0)) value.io0 = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.io2)) value.io2 = GPIO_NUM_NC;
 }
 
-void BruceConfigPins::validateI2CPins(I2CPins value) {
-    if (value.sda < 0 || value.sda > GPIO_PIN_COUNT) value.sda = GPIO_NUM_NC;
-    if (value.scl < 0 || value.scl > GPIO_PIN_COUNT) value.scl = GPIO_NUM_NC;
+void BruceConfigPins::validateI2CPins(I2CPins &value) {
+    if (!GPIO_IS_VALID_GPIO(value.sda)) value.sda = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.scl)) value.scl = GPIO_NUM_NC;
 }
 
-void BruceConfigPins::validateUARTPins(UARTPins value) {
-    if (value.rx < 0 || value.rx > GPIO_PIN_COUNT) value.rx = GPIO_NUM_NC;
-    if (value.tx < 0 || value.tx > GPIO_PIN_COUNT) value.tx = GPIO_NUM_NC;
+void BruceConfigPins::validateUARTPins(UARTPins &value) {
+    if (!GPIO_IS_VALID_GPIO(value.rx)) value.rx = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.tx)) value.tx = GPIO_NUM_NC;
 }
 
 void BruceConfigPins::setRotation(int value) {
@@ -645,20 +611,20 @@ void BruceConfigPins::setBuzzerPin(int value) {
 }
 
 void BruceConfigPins::validateSpeakerPins(SpeakerPins &value) {
-    if (value.bclk < 0 || value.bclk > GPIO_PIN_COUNT) value.bclk = GPIO_NUM_NC;
-    if (value.ws < 0 || value.ws > GPIO_PIN_COUNT) value.ws = GPIO_NUM_NC;
-    if (value.dout < 0 || value.dout > GPIO_PIN_COUNT) value.dout = GPIO_NUM_NC;
-    if (value.mclk < 0 || value.mclk > GPIO_PIN_COUNT) value.mclk = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.bclk)) value.bclk = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.ws)) value.ws = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.dout)) value.dout = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.mclk)) value.mclk = GPIO_NUM_NC;
 }
 
 void BruceConfigPins::validateMicPins(MicPins &value) {
-    if (value.clk < 0 || value.clk > GPIO_PIN_COUNT) value.clk = GPIO_NUM_NC;
-    if (value.ws < 0 || value.ws > GPIO_PIN_COUNT) value.ws = GPIO_NUM_NC;
-    if (value.data < 0 || value.data > GPIO_PIN_COUNT) value.data = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.clk)) value.clk = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.ws)) value.ws = GPIO_NUM_NC;
+    if (!GPIO_IS_VALID_GPIO(value.data)) value.data = GPIO_NUM_NC;
     if (value.type != MIC_TYPE_PDM && value.type != MIC_TYPE_I2S_MSB && value.type != MIC_TYPE_I2S_PHILIPS)
         value.type = MIC_TYPE_PDM;
 }
 
 void BruceConfigPins::validateBuzzerPin() {
-    if (buzzer < 0 || buzzer > GPIO_PIN_COUNT) buzzer = -1;
+    if (!GPIO_IS_VALID_GPIO(buzzer)) buzzer = -1;
 }

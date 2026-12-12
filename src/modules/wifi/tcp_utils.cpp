@@ -9,6 +9,8 @@ bool inputMode;
 
 void listenTcpPort() {
     if (!wifiConnected) wifiConnectMenu();
+    if (!WiFi.isConnected()) return;
+    inputMode = false;
 
     String portNumber = num_keyboard("", 5, "TCP port to listen");
     if (portNumber.length() == 0 || portNumber == "\x1B") {
@@ -43,6 +45,11 @@ void listenTcpPort() {
             tft.println("Client connected");
 
             while (client.connected()) {
+                if (check(EscPress)) {
+                    client.stop();
+                    server.stop();
+                    return;
+                }
                 if (inputMode) {
                     String keyString = keyboard("", 16, "send input data, q=quit");
                     if (keyString == "q" || keyString == "\x1B") {
@@ -90,6 +97,8 @@ void listenTcpPort() {
 
 void clientTCP() {
     if (!wifiConnected) wifiConnectMenu();
+    if (!WiFi.isConnected()) return;
+    inputMode = false;
 
     String _ip = WiFi.localIP().toString();
     _ip = _ip.substring(0, _ip.lastIndexOf('.')) + ".";
@@ -113,7 +122,7 @@ void clientTCP() {
     padprintln("Connecting to:");
     tft.println(serverIP + ":" + portString);
 
-    if (!client.connect(serverIP.c_str(), portNumber)) {
+    if (!client.connect(serverIP.c_str(), portNumber, 5000)) {
         displayError("Connection failed");
         return;
     }

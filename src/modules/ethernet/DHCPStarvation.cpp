@@ -18,7 +18,7 @@
 #include "lwipopts.h"
 #include <globals.h>
 #include <iomanip>
-#include <iostream>
+#include <string>
 #include <lwip/dns.h>
 #include <lwip/err.h>
 #include <lwip/etharp.h>

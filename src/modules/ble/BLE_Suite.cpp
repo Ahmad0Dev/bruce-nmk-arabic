@@ -5769,7 +5769,7 @@ bool confirmAttack(const char *targetName) {
     tft.setTextSize(FP);
 
     tft.setTextColor(bleDim(), bruceConfig.bgColor);
-    tft.drawString("Target", g.listL, g.top, 1);
+    drawUiString("Target", g.listL, g.top, g.listW);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.drawString(bleFit(String(targetName), g.listW), g.listL, g.top + g.rowH, 1);
     if (g_selectedDevice.name.length() && !g_selectedDevice.name.equalsIgnoreCase(targetName)) {

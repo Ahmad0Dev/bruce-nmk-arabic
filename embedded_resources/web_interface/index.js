@@ -63,7 +63,7 @@ const Dialog = {
   loading: {
     show: function (message) {
       $(".loading-area").classList.remove("hidden");
-      $(".loading-area .text").textContent = message || "Loading...";
+      $(".loading-area .text").textContent = message || "جارٍ التحميل…";
     },
     hide: function () {
       $(".loading-area").classList.add("hidden");
@@ -72,35 +72,35 @@ const Dialog = {
   showOneInput: function (name, inputVal, data) {
     const dbForm = {
       renameFolder: {
-        title: "Rename Folder: " + inputVal,
-        label: `New Folder Name:`,
-        action: "Rename",
+        title: "إعادة تسمية المجلد: " + inputVal,
+        label: `اسم المجلد الجديد:`,
+        action: "إعادة تسمية",
       },
       renameFile: {
-        title: "Rename File: " + inputVal,
-        label: `New File Name:`,
-        action: "Rename",
+        title: "إعادة تسمية الملف: " + inputVal,
+        label: `اسم الملف الجديد:`,
+        action: "إعادة تسمية",
       },
       createFolder: {
-        title: "Create Folder",
-        label: `Folder Name:`,
-        action: "Create Folder",
+        title: "إنشاء مجلد",
+        label: `اسم المجلد:`,
+        action: "إنشاء مجلد",
       },
       createFile: {
-        title: "Create File",
-        label: `File Name:`,
-        action: "Create File",
+        title: "إنشاء ملف",
+        label: `اسم الملف:`,
+        action: "إنشاء ملف",
       },
       serial: {
-        title: "Serial Command",
-        label: `Command:`,
-        action: "Run",
+        title: "أمر الجهاز",
+        label: `الأمر:`,
+        action: "تشغيل",
       },
     };
 
     let config = dbForm[name];
     if (!config) {
-      alert("Invalid dialog name: " + name);
+      alert("نافذة غير معروفة: " + name);
       console.error("Dialog.showOneInput: Invalid dialog name", name);
       return;
     }
@@ -120,7 +120,7 @@ const Dialog = {
 function handleAuthError() {
   if (
     confirm(
-      "Session expired or unauthorized. Would you like to go to the login page?",
+      "انتهت الجلسة أو لم يعد الدخول مصرحًا. هل تريد فتح صفحة تسجيل الدخول؟",
     )
   ) {
     window.location.href = "/";
@@ -144,13 +144,13 @@ async function requestGet(url, data) {
         resolve(req.responseText);
       } else if (req.status === 401) {
         handleAuthError();
-        reject(new Error(`Unauthorized access (401)`));
+        reject(new Error(`غير مصرح بالدخول (401)`));
       } else {
-        reject(new Error(`Request failed with status ${req.status}`));
+        reject(new Error(`تعذر الطلب: ${req.status}`));
       }
     };
     req.onerror = () => {
-      reject(new Error("Network error"));
+      reject(new Error("تعذر الاتصال بالشبكة"));
     };
     req.send();
   });
@@ -172,12 +172,12 @@ async function requestPost(url, data) {
         resolve(req.responseText);
       } else if (req.status === 401) {
         handleAuthError();
-        reject(new Error(`Unauthorized access (401)`));
+        reject(new Error(`غير مصرح بالدخول (401)`));
       } else {
         reject(new Error(`Request failed with status ${req.status}`));
       }
     };
-    req.onerror = () => reject(new Error("Network error"));
+    req.onerror = () => reject(new Error("تعذر الاتصال بالشبكة"));
     req.send(fd);
   });
 }
@@ -251,9 +251,9 @@ async function uploadFile() {
     let fd = new FormData();
     let filename = file.webkitRelativePath || file.name;
     let fileId = stringToId(filename);
-    fd.append("file", file, filename);
     fd.append("folder", currentPath);
     fd.append("fs", currentDrive);
+    fd.append("file", file, filename);
 
     let realUrl = `/upload`;
     if (IS_DEV) realUrl = "/bruce" + realUrl;
@@ -265,26 +265,33 @@ async function uploadFile() {
       }
     };
     req.onload = () => {
-      uploadFile();
       if (req.status >= 200 && req.status < 300) {
+        uploadFile();
         resolve(req.responseText);
       } else {
-        reject();
+        failUpload(req.responseText || `تعذر الرفع (${req.status})`);
       }
     };
-    req.onabort = () => reject();
-    req.onerror = () => reject();
+    const failUpload = (message) => {
+      _runningUpload = false;
+      _queueUpload.length = 0;
+      Dialog.hide();
+      alert(message + "\nلم تُرفع بقية الملفات. أعد اختيارها للمحاولة مجددًا.");
+      resolve(false);
+    };
+    req.onabort = () => failUpload("أُلغي رفع الملف.");
+    req.onerror = () => failUpload("انقطع الاتصال أثناء رفع الملف.");
     req.open("POST", realUrl, true);
     req.send(fd);
   });
 }
 
 async function runCommand(cmd) {
-  Dialog.loading.show("Running command...");
+  Dialog.loading.show("جارٍ تنفيذ الأمر…");
   try {
     await requestPost("/cm", { cmnd: cmd });
   } catch (error) {
-    alert("Failed to run command: " + error.message);
+    alert("تعذر تنفيذ الأمر: " + error.message);
   } finally {
     Dialog.loading.hide();
   }
@@ -441,7 +448,7 @@ function getURLParams() {
 async function fetchFiles(drive, path) {
   btnRefreshFolder.classList.add("reloading");
   $("table.explorer tbody").innerHTML =
-    '<tr><td colspan="3" style="text-align:center">Loading...</td></tr>';
+    '<tr><td colspan="3" style="text-align:center">جارٍ التحميل…</td></tr>';
   currentDrive = drive;
   currentPath = path;
 
@@ -461,7 +468,7 @@ async function fetchFiles(drive, path) {
 }
 
 async function fetchSystemInfo() {
-  Dialog.loading.show("Fetching system info...");
+  Dialog.loading.show("جارٍ قراءة معلومات الجهاز…");
   let req = await requestGet("/systeminfo");
   let info = JSON.parse(req);
   $(".bruce-version").textContent = info.BRUCE_VERSION;
@@ -474,7 +481,7 @@ async function fetchSystemInfo() {
 }
 
 async function saveEditorFile(runFile = false) {
-  Dialog.loading.show("Saving...");
+  Dialog.loading.show("جارٍ الحفظ…");
   let editor = $(".dialog.editor .file-content");
   let filename = $(".dialog.editor .editor-file-name").textContent.trim();
   if (isModified(editor)) {
@@ -517,7 +524,7 @@ async function runNavigation(direction) {
     await requestPost("/cm", { cmnd: `nav ${direction.toLowerCase()}` });
     await reloadScreen();
   } catch (error) {
-    alert("Failed to run command: " + error.message);
+    alert("تعذر تنفيذ الأمر: " + error.message);
     console.error(error);
   } finally {
     SCREEN_NAVIGATING = false;
@@ -537,7 +544,7 @@ async function reloadScreen() {
     await renderTFT(screenData);
   } catch (error) {
     console.error("Failed to reload screen:", error);
-    alert("Failed to reload screen: " + error.message);
+    alert("تعذر تحديث الشاشة: " + error.message);
   } finally {
     btnForceReload.classList.remove("reloading");
     SCREEN_RELOAD = false;
@@ -664,11 +671,14 @@ async function renderTFT(data) {
       16: ["x", "y", "size", "fg", "bg", "txt"], // DRAWSTRING
       17: ["x", "y", "size", "fg", "bg", "txt"], // PRINT
       18: ["x", "y", "center", "ms", "fs", "file"], // DRAWIMAGE
+      19: ["x", "y", "fg"], // DRAWPIXEL
       20: ["x", "y", "h", "fg"], // DRAWFASTVLINE
       21: ["x", "y", "w", "fg"], // DRAWFASTHLINE
+      22: ["x", "y", "w", "h", "fg", "bg", "align", "scroll", "txt"], // ARABICTEXT
       99: ["w", "h", "rotation"], // SCREEN_INFO
     };
 
+    if (!keysMap[fn]) return null;
     let r = {};
     let lengthLeft = size - 3;
     for (let key of keysMap[fn]) {
@@ -702,9 +712,11 @@ async function renderTFT(data) {
     startData = offset + 1;
     let size = getByteValue("int8");
     let fn = getByteValue("int8");
+    if (size < 3 || offset + size > data.length) break;
     offset += size;
 
     let input = byteToObject(fn, size);
+    if (!input) continue;
     // reset to default before drawing again
     ctx.lineWidth = 1;
     ctx.fillStyle = "black";
@@ -713,6 +725,7 @@ async function renderTFT(data) {
       case 99: // SCREEN_INFO
         canvas.width = input.w;
         canvas.height = input.h;
+        break;
       case 0: // FILLSCREEN
         ctx.fillStyle = color565toCSS(input.fg);
         ctx.fillRect(0, 0, canvas.width, canvas.height);
@@ -859,6 +872,23 @@ async function renderTFT(data) {
         ctx.fillStyle = color565toCSS(input.fg);
         ctx.fillRect(input.x, input.y, input.w, 1);
         break;
+      case 22: { // Logical Unicode preview; the physical screen uses the embedded font.
+        screenText.push(input.txt);
+        const x = input.x > 32767 ? input.x - 65536 : input.x;
+        const y = input.y > 32767 ? input.y - 65536 : input.y;
+        ctx.save();
+        ctx.beginPath(); ctx.rect(x, y, input.w, input.h); ctx.clip();
+        ctx.fillStyle = color565toCSS(input.bg); ctx.fillRect(x,y,input.w,input.h);
+        ctx.fillStyle = color565toCSS(input.fg);
+        ctx.font = `${input.h}px Tahoma, Arial, sans-serif`;
+        ctx.direction = "rtl"; ctx.textBaseline = "top";
+        ctx.textAlign = input.align === 0 ? "right" : input.align === 1 ? "center" : "left";
+        let anchor = input.align === 0 ? x + input.w : input.align === 1 ? x + input.w / 2 : x;
+        if (input.scroll !== 65535) { ctx.textAlign = "left"; anchor = x - input.scroll; }
+        ctx.fillText(input.txt, anchor, y);
+        ctx.restore();
+        break;
+      }
     }
   }
 
@@ -892,12 +922,12 @@ function drawCanvasLoading() {
   ctx.fillRect(0, 0, width, height);
   ctx.globalAlpha = 1.0;
 
-  // Draw "Loading" text in the center
+  // Draw "جارٍ التحميل" text in the center
   ctx.fillStyle = "#fff";
   ctx.font = "bold 14px 'DejaVu Sans Mono', Consolas, Menlo";
   ctx.textAlign = "center";
   ctx.textBaseline = "middle";
-  ctx.fillText("Navigating...", width / 2, height / 2);
+  ctx.fillText("جارٍ التنقل…", width / 2, height / 2);
   ctx.restore();
 }
 
@@ -977,7 +1007,7 @@ $(".container").addEventListener("click", async (e) => {
     editor.value = "";
 
     // Load file content
-    Dialog.loading.show("Fetching content...");
+    Dialog.loading.show("جارٍ تحميل المحتوى…");
     let r = await requestGet(
       `/file?fs=${currentDrive}&name=${encodeURIComponent(file)}&action=edit`,
     );
@@ -1041,12 +1071,12 @@ $(".container").addEventListener("click", async (e) => {
 
     if (
       !confirm(
-        `Are you sure you want to DELETE ${file}?\n\nTHIS ACTION CANNOT BE UNDONE!`,
+        `هل تريد حذف ${file}؟\n\nلا يمكن التراجع عن الحذف.`,
       )
     )
       return;
 
-    Dialog.loading.show("Deleting...");
+    Dialog.loading.show("جارٍ الحذف…");
     await requestGet("/file", {
       fs: currentDrive,
       action: "delete",
@@ -1083,26 +1113,26 @@ $(".act-save-oinput-file").addEventListener("click", async (e) => {
   let fileInput = $("#oinput-input");
   let fileName = fileInput.value.trim();
   if (!fileName) {
-    alert("Filename cannot be empty.");
+    alert("أدخل اسم الملف.");
     return;
   }
   let action = dialog.getAttribute("data-cache");
   if (!action) {
-    alert("No action specified.");
+    alert("لم يحدد الإجراء.");
     return;
   }
 
   let refreshList = true;
   let [actionType, path] = action.split("|");
   if (actionType.startsWith("rename")) {
-    Dialog.loading.show("Renaming...");
+    Dialog.loading.show("جارٍ تغيير الاسم…");
     await requestPost("/rename", {
       fs: currentDrive,
       filePath: path,
       fileName: fileName,
     });
   } else if (actionType === "createFolder") {
-    Dialog.loading.show("Creating Folder...");
+    Dialog.loading.show("جارٍ إنشاء المجلد…");
     let urlQuery = new URLSearchParams({
       fs: currentDrive,
       action: "create",
@@ -1110,7 +1140,7 @@ $(".act-save-oinput-file").addEventListener("click", async (e) => {
     });
     await requestGet("/file?" + urlQuery.toString());
   } else if (actionType === "createFile") {
-    Dialog.loading.show("Creating File...");
+    Dialog.loading.show("جارٍ إنشاء الملف…");
     let urlQuery = new URLSearchParams({
       fs: currentDrive,
       action: "createfile",
@@ -1118,7 +1148,7 @@ $(".act-save-oinput-file").addEventListener("click", async (e) => {
     });
     await requestGet("/file?" + urlQuery.toString());
   } else if (actionType === "serial") {
-    Dialog.loading.show("Running Serial Command...");
+    Dialog.loading.show("جارٍ تنفيذ أمر الجهاز…");
     await runCommand(fileName);
     refreshList = false; // No need to refresh file list for serial commands
   }
@@ -1131,17 +1161,17 @@ $(".act-save-credential").addEventListener("click", async (e) => {
   let username = $("#cred-username").value.trim();
   let password = $("#cred-password").value.trim();
   if (!username || !password) {
-    alert("Username and password cannot be empty.");
+    alert("أدخل اسم المستخدم وكلمة المرور.");
     return;
   }
 
-  Dialog.loading.show("Saving WiFi Credentials...");
+  Dialog.loading.show("جارٍ حفظ بيانات الدخول…");
   await requestGet("/wifi", {
     usr: username,
     pwd: password,
   });
   Dialog.loading.hide();
-  alert("Credentials saved successfully!");
+  alert("حُفظت بيانات الدخول.");
 });
 
 $(".act-save-edit-file").addEventListener("click", async (e) => {
@@ -1154,7 +1184,7 @@ runEditorBtn.addEventListener("click", async (e) => {
   runEditorBtn.blur(); // remove focus
 });
 
-let showNavigating = localStorage.getItem("showNavigating") || false;
+let showNavigating = localStorage.getItem("showNavigating") === "true";
 updateShowHideNavigatingButton();
 $(".act-hide-show-navigating").addEventListener("click", async (e) => {
   e.preventDefault();
@@ -1165,15 +1195,15 @@ $(".act-hide-show-navigating").addEventListener("click", async (e) => {
 
 function updateShowHideNavigatingButton() {
   document.querySelector(".act-hide-show-navigating").innerHTML =
-    "'Navigating...' Overlay<br>" +
-    (showNavigating ? "Shown" : "Hidden") +
-    "<br>(click to toggle)";
+    "طبقة حالة التنقل<br>" +
+    (showNavigating ? "ظاهر" : "مخفي") +
+    "<br>(اضغط للتبديل)";
 }
 
 $(".act-reboot").addEventListener("click", async (e) => {
   e.preventDefault();
-  if (!confirm("Are you sure you want to REBOOT the device?")) return;
-  Dialog.loading.show("Rebooting...");
+  if (!confirm("هل تريد إعادة تشغيل الجهاز؟")) return;
+  Dialog.loading.show("جارٍ إعادة التشغيل…");
   await requestGet("/reboot");
   setTimeout(() => {
     location.reload();
@@ -1244,7 +1274,7 @@ window.addEventListener("keydown", async (e) => {
       let editor = $(".dialog.editor .file-content");
       if (isModified(editor)) {
         if (
-          !confirm("You have unsaved changes. Do you want to discard them?")
+          !confirm("توجد تغييرات غير محفوظة. هل تريد تجاهلها؟")
         ) {
           return;
         }
@@ -1592,7 +1622,7 @@ window.addEventListener("popstate", (event) => {
             event.state.editFile;
           editor.value = "";
 
-          Dialog.loading.show("Fetching content...");
+          Dialog.loading.show("جارٍ تحميل المحتوى…");
           let r = await requestGet(
             `/file?fs=${event.state.drive}&name=${encodeURIComponent(event.state.editFile)}&action=edit`,
           );
@@ -1634,7 +1664,7 @@ window.addEventListener("popstate", (event) => {
             urlParams.editFile;
           editor.value = "";
 
-          Dialog.loading.show("Fetching content...");
+          Dialog.loading.show("جارٍ تحميل المحتوى…");
           let r = await requestGet(
             `/file?fs=${drive}&name=${encodeURIComponent(urlParams.editFile)}&action=edit`,
           );
@@ -1692,7 +1722,7 @@ window.addEventListener("popstate", (event) => {
         editor.value = "";
 
         // Load file content
-        Dialog.loading.show("Fetching content...");
+        Dialog.loading.show("جارٍ تحميل المحتوى…");
         let r = await requestGet(
           `/file?fs=${currentDrive}&name=${encodeURIComponent(editFile)}&action=edit`,
         );

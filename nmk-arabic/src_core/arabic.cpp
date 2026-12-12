@@ -8,28 +8,90 @@ static inline const ArFont &fontOf(uint8_t f) { return f ? AR_FONT_B : AR_FONT_S
 #include <string.h>
 
 // ---------- UTF-8 ----------
-static size_t decode(const char *s, uint16_t *out, size_t maxOut) {
+static size_t readUtf8(const char *s, uint32_t &cp) {
     const uint8_t *p = (const uint8_t *)s;
+    cp = '?';
+    if (!p || !*p) return 0;
+    if (*p < 0x80) { cp = *p; return 1; }
+    size_t len = *p >= 0xC2 && *p <= 0xDF ? 2 : *p >= 0xE0 && *p <= 0xEF ? 3 :
+                 *p >= 0xF0 && *p <= 0xF4 ? 4 : 0;
+    if (!len) return 1;
+    uint32_t c = *p & (0x7F >> len);
+    for (size_t i = 1; i < len; ++i) {
+        if (!p[i] || (p[i] & 0xC0) != 0x80) return 1;
+        c = (c << 6) | (p[i] & 0x3F);
+    }
+    if ((len == 3 && c < 0x800) || (len == 4 && c < 0x10000) ||
+        c > 0x10FFFF || (c >= 0xD800 && c <= 0xDFFF)) return 1;
+    cp = c;
+    return len;
+}
+size_t arUtf8Next(const char *s, size_t offset) {
+    uint32_t cp;
+    return offset + readUtf8(s + offset, cp);
+}
+size_t arUtf8Count(const char *s) {
     size_t n = 0;
-    while (*p && n < maxOut) {
+    while (*s) { uint32_t cp; s += readUtf8(s, cp); ++n; }
+    return n;
+}
+size_t arUtf8Prefix(const char *s, size_t maxBytes) {
+    size_t end = 0;
+    while (s[end]) {
+        size_t next = arUtf8Next(s, end);
+        if (next > maxBytes) break;
+        end = next;
+    }
+    return end;
+}
+static bool combining(uint32_t c) {
+    return (c >= 0x0300 && c <= 0x036F) || (c >= 0x0610 && c <= 0x061A) ||
+           (c >= 0x064B && c <= 0x065F) || c == 0x0670 || (c >= 0x06D6 && c <= 0x06ED) ||
+           (c >= 0xFE00 && c <= 0xFE0F) || (c >= 0x1F3FB && c <= 0x1F3FF);
+}
+size_t arUtf8LastCluster(const char *s) {
+    size_t last = 0, pos = 0;
+    bool joined = false;
+    while (s[pos]) {
+        uint32_t cp;
+        size_t len = readUtf8(s + pos, cp);
+        if (!combining(cp) && cp != 0x200D && !joined) last = pos;
+        joined = cp == 0x200D;
+        pos += len;
+    }
+    return last;
+}
+size_t arUtf8Encode(uint32_t cp, char out[5]) {
+    size_t n = 0;
+    if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF)) cp = '?';
+    if (cp < 0x80) out[n++] = (char)cp;
+    else if (cp < 0x800) { out[n++] = 0xC0 | (cp >> 6); out[n++] = 0x80 | (cp & 0x3F); }
+    else if (cp < 0x10000) {
+        out[n++] = 0xE0 | (cp >> 12); out[n++] = 0x80 | ((cp >> 6) & 0x3F); out[n++] = 0x80 | (cp & 0x3F);
+    } else {
+        out[n++] = 0xF0 | (cp >> 18); out[n++] = 0x80 | ((cp >> 12) & 0x3F);
+        out[n++] = 0x80 | ((cp >> 6) & 0x3F); out[n++] = 0x80 | (cp & 0x3F);
+    }
+    out[n] = 0;
+    return n;
+}
+static size_t decode(const char *s, uint16_t *out, size_t maxOut) {
+    size_t n = 0;
+    while (*s && n < maxOut) {
         uint32_t c;
-        if (*p < 0x80) c = *p++;
-        else if ((*p & 0xE0) == 0xC0 && p[1]) { c = ((p[0] & 0x1F) << 6) | (p[1] & 0x3F); p += 2; }
-        else if ((*p & 0xF0) == 0xE0 && p[1] && p[2]) {
-            c = ((p[0] & 0x0F) << 12) | ((p[1] & 0x3F) << 6) | (p[2] & 0x3F); p += 3;
-        } else if ((*p & 0xF8) == 0xF0 && p[1] && p[2] && p[3]) { c = '?'; p += 4; }
-        else { p++; continue; }
+        s += readUtf8(s, c);
         if ((c >= 0x064B && c <= 0x065F) || c == 0x0670) continue; // drop tashkeel
-        out[n++] = (uint16_t)c;
+        out[n++] = c <= 0xFFFF ? (uint16_t)c : '?';
     }
     return n;
 }
 
 bool arHasArabic(const char *s) {
-    const uint8_t *p = (const uint8_t *)s;
-    for (; *p; p++) {
-        if ((p[0] == 0xD8 || p[0] == 0xD9 || p[0] == 0xDA || p[0] == 0xDB) && (p[1] & 0xC0) == 0x80) return true;
-        if (p[0] == 0xEF && (p[1] == 0xBA || p[1] == 0xBB || p[1] == 0xAD || p[1] == 0xAE || p[1] == 0xAF || p[1] == 0xB9)) return true;
+    while (*s) {
+        uint32_t c;
+        s += readUtf8(s, c);
+        if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0xFB50 && c <= 0xFDFF) ||
+            (c >= 0xFE70 && c <= 0xFEFF)) return true;
     }
     return false;
 }
@@ -84,6 +146,8 @@ static size_t shape(uint16_t *b, size_t n) {
 // ---------- BiDi (simplified UAX#9: R / L / EN / neutral, RTL paragraph) ----------
 enum { T_N = 0, T_L, T_R, T_EN };
 static inline uint8_t btype(uint16_t c) {
+    if (c == 0x200E || c == 0x202A || c == 0x202D || c == 0x2066) return T_L;
+    if (c == 0x200F || c == 0x061C || c == 0x202B || c == 0x202E || c == 0x2067) return T_R;
     if ((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= 0x00C0 && c <= 0x024F)) return T_L;
     if (c >= '0' && c <= '9') return T_EN;
     if ((c >= 0x0600 && c <= 0x06FF) || (c >= 0xFB50 && c <= 0xFDFF) || (c >= 0xFE70 && c <= 0xFEFF)) {
@@ -109,9 +173,32 @@ static void reverse(uint16_t *a, uint8_t *t, size_t i, size_t j) { // [i, j)
         i++;
     }
 }
-static void bidi(uint16_t *b, size_t n) {
-    static uint8_t t[AR_MAX_CP];
+static bool directionControl(uint16_t c) {
+    return c == 0x061C || (c >= 0x200B && c <= 0x200F) ||
+           (c >= 0x202A && c <= 0x202E) || (c >= 0x2066 && c <= 0x2069) || c == 0xFEFF;
+}
+static size_t bidi(uint16_t *b, size_t n) {
+    uint8_t t[AR_MAX_CP];
     for (size_t i = 0; i < n; i++) t[i] = btype(b[i]);
+    // Keep ASCII paths, extensions, URLs and identifiers intact, including their leading slash/dot.
+    // Explicit LRM before a token acts as a strong L boundary; formatting controls are removed below.
+    for (size_t i = 0; i < n;) {
+        if (b[i] <= ' ' || b[i] >= 0x7F) { ++i; continue; }
+        size_t end = i;
+        bool latin = false;
+        while (end < n && b[end] > ' ' && b[end] < 0x7F) {
+            latin = latin || btype(b[end]) == T_L || btype(b[end]) == T_EN;
+            ++end;
+        }
+        if (latin) {
+            for (size_t k = i; k < end; ++k) {
+                uint16_t c = b[k];
+                if (btype(c) != T_N || c == '/' || c == '\\' || c == '.' || c == '_' ||
+                    c == '-' || c == ':' || c == '@' || c == '#' || c == '%' || c == '+' || c == '=') t[k] = T_L;
+            }
+        }
+        i = end;
+    }
     // number separators / signs stuck to digits behave as digits
     for (size_t i = 0; i < n; i++) {
         if (t[i] != T_N) continue;
@@ -151,14 +238,16 @@ static void bidi(uint16_t *b, size_t n) {
         reverse(b, t, i, j);
         i = j;
     }
+    size_t out = 0;
+    for (size_t k = 0; k < n; ++k) if (!directionControl(b[k])) b[out++] = b[k];
+    return out;
 }
 
 size_t arPrepare(const char *utf8, uint16_t *out, size_t maxOut) {
     if (maxOut > AR_MAX_CP) maxOut = AR_MAX_CP;
     size_t n = decode(utf8, out, maxOut);
     n = shape(out, n);
-    bidi(out, n);
-    return n;
+    return bidi(out, n);
 }
 
 // ---------- Font ----------
@@ -184,7 +273,7 @@ int arWidth(const uint16_t *vis, size_t n, uint8_t font) {
     }
     return w;
 }
-void arRender(const uint16_t *vis, size_t n, uint8_t *cov, int bufW, int bufH, int x0, uint8_t font) {
+void arRender(const uint16_t *vis, size_t n, uint8_t *cov, int bufW, int bufH, int x0, uint8_t font, int y0) {
     const ArFont &F = fontOf(font);
     int pen = x0;
     for (size_t i = 0; i < n; i++) {
@@ -203,7 +292,7 @@ void arRender(const uint16_t *vis, size_t n, uint8_t *cov, int bufW, int bufH, i
                 continue;
             }
             int px = pen + g->xo + pix % g->w;
-            int py = F.base + g->yo + pix / g->w;
+            int py = F.base + g->yo + pix / g->w - y0;
             pix++;
             if (px < 0 || px >= bufW || py < 0 || py >= bufH) continue;
             uint8_t *c = &cov[py * bufW + px];
@@ -225,7 +314,7 @@ static uint32_t arHash(const char *s, size_t &len) {
 }
 
 // Decodes one compact Arabic string (see gen_translations.py) to UTF-8.
-static void arDecode(const uint8_t *p, char *out, size_t cap) {
+static bool arDecode(const uint8_t *p, char *out, size_t cap) {
     size_t o = 0;
     while (*p && o + 4 < cap) {
         uint32_t cp;
@@ -248,14 +337,15 @@ static void arDecode(const uint8_t *p, char *out, size_t cap) {
         }
     }
     out[o] = 0;
+    return *p == 0;
 }
 
-const char *arLookup(const char *en) {
-    static char bufs[4][400]; // rotating, so a caller can hold two results at once
-    static uint8_t next = 0;
+bool arLookup(const char *en, char *out, size_t capacity) {
+    if (!out || capacity == 0) return false;
+    out[0] = 0;
     size_t len;
     uint32_t h = arHash(en, len);
-    if (len == 0 || len > 255) return nullptr;
+    if (len == 0 || len > 255) return false;
     int lo = 0, hi = AR_TR_COUNT - 1;
     while (lo <= hi) {
         int mid = (lo + hi) / 2;
@@ -267,13 +357,10 @@ const char *arLookup(const char *en) {
             while (i > 0 && AR_TR[i - 1].h == h) i--;
             for (; i < AR_TR_COUNT && AR_TR[i].h == h; i++) {
                 if ((AR_TR[i].m & 0xFF) != len) continue;
-                char *b = bufs[next];
-                next = (next + 1) & 3;
-                arDecode(AR_TR_BLOB + (AR_TR[i].m >> 8), b, sizeof(bufs[0]));
-                return b;
+                return arDecode(AR_TR_BLOB + (AR_TR[i].m >> 8), out, capacity);
             }
-            return nullptr;
+            return false;
         }
     }
-    return nullptr;
+    return false;
 }

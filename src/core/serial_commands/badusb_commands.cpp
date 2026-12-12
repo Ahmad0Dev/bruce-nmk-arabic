@@ -29,6 +29,7 @@ uint32_t badusbFileCallback(cmd *c) {
 
 #ifdef USB_as_HID
     ducky_startKb(hid_usb, false);
+    if (hid_usb == nullptr) return false;
     key_input(*fs, filepath, hid_usb);
     delete hid_usb;
     hid_usb = nullptr;
@@ -52,16 +53,26 @@ uint32_t badusbBufferCallback(cmd *c) {
     if (!(_setupPsramFs())) return false;
 
     char *txt = _readFileFromSerial();
+    if (txt == nullptr) return false;
     String tmpfilepath = "/tmpramfile"; // TODO: Change to use char *txt directly
     File f = PSRamFS.open(tmpfilepath, FILE_WRITE);
-    if (!f) return false;
+    if (!f) { free(txt); return false; }
 
-    f.write((const uint8_t *)txt, strlen(txt));
+    size_t payloadLength = strlen(txt);
+    size_t written = f.write((const uint8_t *)txt, payloadLength);
     f.close();
     free(txt);
+    if (written != payloadLength) {
+        PSRamFS.remove(tmpfilepath);
+        return false;
+    }
 
 #ifdef USB_as_HID
     ducky_startKb(hid_usb, false);
+    if (hid_usb == nullptr) {
+        PSRamFS.remove(tmpfilepath);
+        return false;
+    }
     key_input(PSRamFS, tmpfilepath, hid_usb);
     delete hid_usb;
     hid_usb = nullptr;

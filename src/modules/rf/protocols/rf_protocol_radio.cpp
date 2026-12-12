@@ -4,17 +4,17 @@
 #include "rf_presets.h"
 #include "rf_protocol_engine.h"
 #include <cerrno>
-#include <sstream>
+#include "core/ascii_stream.h"
 
 bool rf_protocol_transmit_raw(const char *input) {
     if (!input || strlen(input) > 262144) return false;
-    std::istringstream file(input);
+    bruce_ascii::Reader file(input);
     std::string line, preset, protocol;
     uint32_t frequency = 0;
     std::vector<int> pulses;
     uint64_t total = 0;
     bool gotPreset = false, gotFrequency = false, gotProtocol = false;
-    while (std::getline(file, line)) {
+    while (bruce_ascii::getline(file, line)) {
         const auto colon = line.find(':');
         if (colon == std::string::npos) continue;
         std::string key = line.substr(0, colon), value = line.substr(colon + 1);
@@ -41,7 +41,7 @@ bool rf_protocol_transmit_raw(const char *input) {
             gotProtocol = true;
         } else if (key == "Bruce_Buffer_Full" && value != "0") return false;
         else if (key == "RAW_Data" || key == "Data_RAW") {
-            std::istringstream values(value);
+            bruce_ascii::Reader values(value);
             std::string token;
             while (values >> token) {
                 errno = 0;

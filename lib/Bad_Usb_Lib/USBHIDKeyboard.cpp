@@ -38,17 +38,38 @@ static const uint8_t report_descriptor[] = {
     TUD_HID_REPORT_DESC_KEYBOARD(HID_REPORT_ID(HID_REPORT_ID_KEYBOARD))
 };
 
+// TinyUSB keeps the registered device pointer for the life of the USB stack.
+// Ducky keyboard wrappers are temporary, so register a permanent descriptor/event
+// endpoint instead of retaining a pointer to the first wrapper after it is deleted.
+class KeyboardReportDevice : public USBHIDDevice {
+public:
+    uint16_t _onGetDescriptor(uint8_t *dst) override {
+        memcpy(dst, report_descriptor, sizeof(report_descriptor));
+        return sizeof(report_descriptor);
+    }
+    void _onOutput(uint8_t report_id, const uint8_t *buffer, uint16_t len) override {
+        if (report_id != HID_REPORT_ID_KEYBOARD || buffer == nullptr || len == 0) return;
+        arduino_usb_hid_keyboard_event_data_t p;
+        p.leds = buffer[0];
+        arduino_usb_event_post(
+            ARDUINO_USB_HID_KEYBOARD_EVENTS, ARDUINO_USB_HID_KEYBOARD_LED_EVENT,
+            &p, sizeof(p), portMAX_DELAY
+        );
+    }
+};
+static KeyboardReportDevice keyboardReportDevice;
+
 USBHIDKeyboard::USBHIDKeyboard()
     : hid(HID_ITF_PROTOCOL_KEYBOARD), _asciimap(KeyboardLayout_en_US), shiftKeyReports(false),
       _cacheValid(false) {
+    memset(&_keyReport, 0, sizeof(KeyReport));
+    memset(_keySlotMap, 0, sizeof(_keySlotMap));
+    memset(_shiftCache, 0, sizeof(_shiftCache));
+    _buildShiftCache();
     static bool initialized = false;
     if (!initialized) {
         initialized = true;
-        memset(&_keyReport, 0, sizeof(KeyReport));
-        memset(_keySlotMap, 0, sizeof(_keySlotMap));
-        memset(_shiftCache, 0, sizeof(_shiftCache));
-        _buildShiftCache();
-        hid.addDevice(this, sizeof(report_descriptor));
+        hid.addDevice(&keyboardReportDevice, sizeof(report_descriptor));
     }
 }
 
@@ -74,17 +95,7 @@ void USBHIDKeyboard::onEvent(arduino_usb_hid_keyboard_event_t event, esp_event_h
 }
 
 void USBHIDKeyboard::_onOutput(uint8_t report_id, const uint8_t *buffer, uint16_t len) {
-    if (report_id == HID_REPORT_ID_KEYBOARD) {
-        arduino_usb_hid_keyboard_event_data_t p;
-        p.leds = buffer[0];
-        arduino_usb_event_post(
-            ARDUINO_USB_HID_KEYBOARD_EVENTS,
-            ARDUINO_USB_HID_KEYBOARD_LED_EVENT,
-            &p,
-            sizeof(arduino_usb_hid_keyboard_event_data_t),
-            portMAX_DELAY
-        );
-    }
+    keyboardReportDevice._onOutput(report_id, buffer, len);
 }
 
 void USBHIDKeyboard::sendReport(KeyReport *keys) {
@@ -195,20 +206,24 @@ size_t USBHIDKeyboard::release(uint8_t k) {
         k = _shiftCache[k];
         if (!k) { return 0; }
 
+        bool releaseShiftSeparately = false;
         if (k & SHIFT) { // it's a capital letter or other character reached with shift
             if (shiftKeyReports) {
-                releaseRaw(k & 0x7F);   // Release key without shift modifier
-                k = HID_KEY_SHIFT_LEFT; // Below, release shift modifier
+                releaseShiftSeparately = true;
             } else {
                 _keyReport.modifiers &= ~(0x02); // the left shift modifier
-                k &= ~SHIFT;
             }
+            k &= ~SHIFT;
         }
         if (k & ALT_GR) {
             _keyReport.modifiers &= ~(0x40); // AltGr = right Alt
             k &= ~ALT_GR;
         }
         if (k == ISO_REPLACEMENT) { k = ISO_KEY; }
+        if (releaseShiftSeparately) {
+            releaseRaw(k);
+            return releaseRaw(HID_KEY_SHIFT_LEFT);
+        }
     }
     return releaseRaw(k);
 }
@@ -228,6 +243,12 @@ size_t USBHIDKeyboard::write(uint8_t c) {
 }
 
 size_t USBHIDKeyboard::write(const uint8_t *buffer, size_t size) {
+    // Text is ASCII-only. Reject unsupported UTF-8 before any reports are sent;
+    // explicit non-printing keys remain available through press()/write(uint8_t).
+    if (!buffer) return 0;
+    for (size_t i = 0; i < size; ++i) {
+        if (buffer[i] >= 0x80) return 0;
+    }
     size_t n = 0;
     while (size--) {
         if (*buffer != '\r') {

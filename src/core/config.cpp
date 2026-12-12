@@ -1,7 +1,9 @@
 #include "config.h"
+#include "config_storage.h"
 #include "mifare_keys_manager.h"
 #include "sd_functions.h"
 #include <algorithm>
+extern bool sdcardMounted;
 
 JsonDocument BruceConfig::toJson() const {
     JsonDocument jsonDoc;
@@ -65,6 +67,7 @@ JsonDocument BruceConfig::toJson() const {
 
     setting["startupApp"] = startupApp;
     setting["startupAppJSInterpreterFile"] = startupAppJSInterpreterFile;
+    setting["startupAppJSInterpreterStorage"] = startupAppJSInterpreterStorage;
     setting["wigleBasicToken"] = wigleBasicToken;
     setting["wdgwarsApiKey"] = wdgwarsApiKey;
     setting["devMode"] = devMode;
@@ -89,36 +92,18 @@ JsonDocument BruceConfig::toJson() const {
 }
 
 void BruceConfig::fromFile(bool checkFS) {
-    FS *fs;
-    if (checkFS) {
-        if (!getFsStorage(fs)) {
-            log_i("Fail getting filesystem for config");
-            return;
-        }
-    } else {
-        if (checkLittleFsSize()) fs = &LittleFS;
-        else return;
-    }
-
-    if (!fs->exists(filepath)) {
-        log_i("Config file not found. Creating default config");
-        return saveFile();
-    }
-
-    File file;
-    file = fs->open(filepath, FILE_READ);
-    if (!file) {
-        log_i("Config file not found. Using default values");
-        return;
-    }
-
-    // Deserialize the JSON document
+    // Reading an existing file never requires spare writable space or a blocking "full" dialog.
     JsonDocument jsonDoc;
-    if (deserializeJson(jsonDoc, file)) {
-        Serial.println("Failed to read config file, using default configuration");
+    bool loaded = readConfigJson(LittleFS, filepath, jsonDoc);
+    if (!loaded && checkFS && sdcardMounted) loaded = readConfigJson(SD, filepath, jsonDoc);
+    if (!loaded) {
+        log_e("No valid config file; retaining defaults");
+        useDefaultTheme();
+        // Do not replace a damaged config/backup with defaults during recovery.
+        if (!LittleFS.exists(filepath) && !LittleFS.exists(String(filepath) + ".bak") &&
+            !LittleFS.exists(String(filepath) + ".tmp")) saveFile();
         return;
     }
-    file.close();
 
     JsonObject setting = jsonDoc.as<JsonObject>();
     int count = 0;
@@ -439,42 +424,67 @@ void BruceConfig::fromFile(bool checkFS) {
         log_e("Fail to load qrCodes");
     }
 
+    startupAppJSInterpreterStorage = setting["startupAppJSInterpreterStorage"] | 0;
+    if (themePath.length()) {
+        FS *themeStorage = theme.fs == 1 ? static_cast<FS *>(&LittleFS) :
+                           theme.fs == 2 && sdcardMounted ? static_cast<FS *>(&SD) : nullptr;
+        if (!themeStorage || !themeStorage->exists(themePath)) useDefaultTheme();
+    } else if (setting["themeFile"].isNull()) useDefaultTheme();
     validateConfig();
     if (count > 0) saveFile();
 
     log_i("Using config from file");
 }
 
-void BruceConfig::saveFile() {
-    FS *fs = &LittleFS;
+bool BruceConfig::saveFile() {
     JsonDocument jsonDoc = toJson();
+    _lastSaveSucceeded = writeConfigJsonAtomic(LittleFS, filepath, jsonDoc);
+    if (!_lastSaveSucceeded) {
+        log_e("Failed to save config; previous file retained");
+        return false;
+    }
+    // Saving an unrelated setting must not initialize another storage/radio bus.
+    if (sdcardMounted && !writeConfigJsonAtomic(SD, filepath, jsonDoc))
+        log_e("Config saved internally; SD mirror update failed");
+    return true;
+}
 
-    // Open file for writing
-    File file = fs->open(filepath, FILE_WRITE);
-    if (!file) {
-        log_e("Failed to open config file");
-        file.close();
-        return;
-    };
-
-    // Serialize JSON to file
-    serializeJsonPretty(jsonDoc, Serial);
-    if (serializeJsonPretty(jsonDoc, file) < 5) log_e("Failed to write config file");
-    else log_i("config file written successfully");
-
-    file.close();
-
-    if (setupSdCard()) copyToFs(LittleFS, SD, filepath, false);
+bool BruceConfig::useDefaultTheme() {
+    const String path = "/Themes/NMK-Neon/Theme_NMK-Neon.json";
+    if (LittleFS.exists(path) && openThemeFile(&LittleFS, path, true)) {
+        themePath = path;
+        theme.fs = 1;
+        return true;
+    }
+    removeTheme();
+    themePath = "";
+    theme.fs = 0;
+    priColor = 0xFBC0;
+    secColor = 0xB387;
+    bgColor = 0;
+    return false;
 }
 
 void BruceConfig::factoryReset() {
-    FS *fs = &LittleFS;
-    fs->rename(String(filepath), "/bak." + String(filepath).substring(1));
-    if (setupSdCard()) SD.rename(String(filepath), "/bak." + String(filepath).substring(1));
+    auto resetStorage = [&](FS &fs) {
+        const String archived = "/bak." + String(filepath).substring(1);
+        if (fs.exists(archived)) fs.remove(archived);
+        fs.rename(filepath, archived);
+        fs.remove(String(filepath) + ".bak");
+        fs.remove(String(filepath) + ".tmp");
+    };
+    resetStorage(LittleFS);
+    if (sdcardMounted) resetStorage(SD);
     ESP.restart();
 }
 
 void BruceConfig::validateConfig() {
+    arabicUI = arabicUI != 0 ? 1 : 0;
+    instantBoot = instantBoot != 0 ? 1 : 0;
+    if (keyboardLang != "QWERTY" && keyboardLang != "AZERTY" && keyboardLang != "QWERTZ" &&
+        keyboardLang != "ARABIC") keyboardLang = "QWERTY";
+    if (startupAppJSInterpreterStorage < 0 || startupAppJSInterpreterStorage > 2)
+        startupAppJSInterpreterStorage = 0;
     validateDimmerValue();
     validateBrightValue();
     validateTmzValue();
@@ -565,11 +575,11 @@ void BruceConfig::setSoundVolume(int value) {
 }
 
 void BruceConfig::validateSoundEnabledValue() {
-    if (soundEnabled > 1) soundEnabled = 1;
+    soundEnabled = soundEnabled != 0 ? 1 : 0;
 }
 
 void BruceConfig::validateSoundVolumeValue() {
-    if (soundVolume > 100) soundVolume = 100;
+    soundVolume = max(0, min(100, soundVolume));
 }
 
 void BruceConfig::setWifiAtStartup(int value) {
