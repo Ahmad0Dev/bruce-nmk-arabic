@@ -1,0 +1,32 @@
+name: Build T-Embed CC1101 (Arabic)
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Cache PlatformIO
+        uses: actions/cache@v4
+        with:
+          path: ~/.platformio
+          key: pio-${{ hashFiles('platformio.ini', 'boards/lilygo-t-embed-cc1101/*.ini') }}
+      - name: Install PlatformIO
+        run: pip install platformio
+      - name: Regenerate translation table
+        run: python3 nmk-arabic/tools/gen_translations.py
+      - name: Build
+        run: pio run -e lilygo-t-embed-cc1101
+      - name: Upload firmware
+        uses: actions/upload-artifact@v4
+        with:
+          name: Bruce-Arabic-T-Embed-CC1101
+          path: .pio/build/lilygo-t-embed-cc1101/firmware.factory.bin
