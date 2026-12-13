@@ -29,6 +29,7 @@
  */
 
 #include "ble_spam.h"
+#include "ble_common.h"
 #include "ble_p4_compat.h"
 #include "core/display.h"
 #include "core/mykeyboard.h"
@@ -502,14 +503,19 @@ void ibeacon(const char *DeviceName, const char *BEACON_UUID, int ManufacturerId
 
     // Same DMA-memory guard as bleSpamInitAdvertiser: a half-initialized
     // controller crashes on the first advertisement call
-    if (!radioHasMemForBle()) {
+    if (!BLEDevice::isInitialized() && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         return;
     }
 
     // FIX: Always init - if already init'd, it's a no-op
     // This handles the case where another module deinit'd the stack
-    BLEDevice::init(DeviceName);
+    if (!BLEDevice::init(DeviceName)) {
+        bool stopped = stopBLEStack();
+        pAdvertising = nullptr;
+        displayError(stopped ? "Failed to init BLE" : "Failed to stop BLE", true);
+        return;
+    }
     vTaskDelay(5 / portTICK_PERIOD_MS);
     esp_ble_tx_power_set(ESP_BLE_PWR_TYPE_ADV, MAX_TX_POWER);
 
@@ -521,6 +527,12 @@ void ibeacon(const char *DeviceName, const char *BEACON_UUID, int ManufacturerId
     myBeacon.setProximityUUID(BLEUUID(BEACON_UUID));
 
     pAdvertising = BLEDevice::getAdvertising();
+    if (pAdvertising == nullptr) {
+        bool stopped = stopBLEStack();
+        pAdvertising = nullptr;
+        displayError(stopped ? "Failed to init BLE" : "Failed to stop BLE", true);
+        return;
+    }
     BLEAdvertisementData advertisementData = BLEAdvertisementData();
     advertisementData.setFlags(0x1A);
     advertisementData.setManufacturerData(myBeacon.getData());
@@ -552,9 +564,11 @@ void ibeacon(const char *DeviceName, const char *BEACON_UUID, int ManufacturerId
         Serial.println("Advertising stop");
     }
 
-    // Deinit the BLE stack - self-contained module
-    BLEDevice::deinit();
-    Serial.println("[iBeacon] BLE stack deinitialized");
+    // Release all owned stack objects and never retain the old advertiser pointer.
+    bool stopped = stopBLEStack();
+    pAdvertising = nullptr;
+    if (!stopped) displayError("Failed to stop BLE", true);
+    else Serial.println("[iBeacon] BLE stack deinitialized");
 }
 
 // ============================================================================
@@ -900,15 +914,67 @@ static uint32_t bleSpamAdjustMs(uint32_t ms, int direction) {
     return static_cast<uint32_t>(next);
 }
 
+// Translate fixed UI labels only. Device payload names and user-saved names stay literal.
+static String bleSpamUiText(const String &value) {
+    if (!arUI()) return value;
+    static const struct { const char *english; const char *arabic; } labels[] = {
+        {"BLE Spam", "إعلانات BLE"},
+        {"Apple Pairing Prompt", "نافذة اقتران Apple"},
+        {"Apple Action Modal", "نافذة إجراءات Apple"},
+        {"Apple Not Your Device", "جهاز Apple غير تابع لك"},
+        {"Android Device Alert", "تنبيه جهاز Android"},
+        {"Windows Swift Pair", "اقتران Windows السريع"},
+        {"Samsung BLE Spam", "إعلانات Samsung"},
+        {"BLE Beacon Spam", "إعلانات منارة BLE"},
+        {"Random / All", "عشوائي / الكل"},
+        {"Random Device Spam", "إعلانات أجهزة عشوائية"},
+        {"+ Add New Custom Name", "+ إضافة اسم مخصص"},
+        {"Use Saved Name", "استخدام الاسم"},
+        {"Delete Saved Name", "حذف الاسم"},
+        {"Restart", "إعادة التشغيل"},
+        {"Back to Config", "العودة للإعدادات"},
+        {"STOPPED", "متوقف"},
+        {"Device", "الجهاز"},
+        {"Enter name", "أدخل الاسم"},
+        {"Click=Select  ESC=Back", "اضغط للاختيار  ESC للرجوع"},
+        {"Click=Edit  ESC=Stop", "اضغط للتعديل  ESC للإيقاف"},
+        {"Pixel Fast Pair", "اقتران Pixel السريع"},
+        {"Generic Android Alert", "تنبيه Android عام"},
+        {"Generic Samsung", "Samsung عام"},
+        {"Generic Swift Pair", "اقتران سريع عام"},
+        {"Apple TV Setup", "إعداد Apple TV"},
+        {"Setup New Phone", "إعداد هاتف جديد"},
+        {"Transfer Number", "نقل الرقم"},
+        {"TV Color Balance", "موازنة ألوان التلفاز"},
+        {"Apple TV Connecting", "اتصال Apple TV"},
+        {"Apple TV Audio Sync", "مزامنة صوت Apple TV"},
+        {"Setup New Apple TV", "إعداد Apple TV جديد"},
+        {"HomePod Setup", "إعداد HomePod"},
+        {"HomeKit Apple TV", "HomeKit على Apple TV"},
+        {"Pair Apple TV", "اقتران Apple TV"},
+        {"Setup New iPad", "إعداد iPad جديد"}
+    };
+    for (const auto &label : labels) if (value == label.english) return label.arabic;
+    return arTr(value);
+}
+
+static void bleSpamDrawText(const String &text, int x, int y, int width, uint8_t align = 0) {
+    // The caller selects which fixed labels to translate; never translate a saved name here.
+    if (arIsArabic(text)) arDrawLine(text, x, y, width, align, tft.getTextColor(), tft.getTextBgColor());
+    else if (align == 0) tft.drawRightString(text, x + width, y, 1);
+    else if (align == 1) tft.drawCentreString(text, x + width / 2, y, 1);
+    else tft.drawString(text, x, y, 1);
+}
+
 static BleSpamListMetrics bleSpamGetListMetrics(int footerLines) {
     BleSpamListMetrics metrics;
     metrics.list_x = 10;
-    metrics.list_y = BORDER_PAD_Y + FM * LH + 4;
+    metrics.list_y = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 2 : FM * LH + 4);
     metrics.list_w = tftWidth - 20;
-    int footer_h = footerLines * (FP * LH + 4);
+    int footer_h = footerLines * (arUI() ? AR_LINE_H : FP * LH + 4);
     metrics.footer_y = tftHeight - footer_h - 10;
     metrics.list_h = metrics.footer_y - metrics.list_y - 2;
-    metrics.row_h = max(12, FP * LH + 4);
+    metrics.row_h = arUI() ? AR_LINE_H : max(12, FP * LH + 4);
     metrics.visible_rows = max(1, metrics.list_h / metrics.row_h);
     return metrics;
 }
@@ -928,6 +994,7 @@ static String bleSpamTruncateText(const String &text, int maxWidth) {
 }
 
 static String bleSpamMakeTitle(const String &title) {
+    if (arIsArabic(title)) return title; // printTitle clips shaped text without cutting UTF-8 bytes.
     tft.setTextSize(FP);
     int maxWidth = tftWidth - 2 * BORDER_PAD_X;
     return bleSpamTruncateText(title, maxWidth);
@@ -944,7 +1011,7 @@ static void bleSpamEnsureScroll(BleSpamListState &state, int itemCount, int visi
 
 static void bleSpamRenderList(
     const String &title, int itemCount, const BleSpamListState &state, const BleSpamListMetrics &metrics,
-    const std::function<const char *(int)> &labelFn, const char *footer, bool fullRedraw
+    const std::function<String(int)> &labelFn, const char *footer, bool fullRedraw
 ) {
     if (fullRedraw) drawMainBorderWithTitle(bleSpamMakeTitle(title));
 
@@ -965,20 +1032,24 @@ static void bleSpamRenderList(
         tft.fillRect(metrics.list_x, row_y, metrics.list_w, metrics.row_h, bg);
         tft.setTextColor(fg, bg);
 
-        String line = String(selected ? "> " : "  ") + labelFn(idx);
-        line = bleSpamTruncateText(line, metrics.list_w - 6);
-        tft.drawString(line, metrics.list_x + 4, row_y + 2, 1);
+        String line = labelFn(idx);
+        if (arUI() || arIsArabic(line)) {
+            bleSpamDrawText(line, metrics.list_x + 4, row_y, metrics.list_w - 8);
+        } else {
+            line = bleSpamTruncateText(String(selected ? "> " : "  ") + line, metrics.list_w - 6);
+            tft.drawString(line, metrics.list_x + 4, row_y + 2, 1);
+        }
     }
 
     if (footer != nullptr) {
         tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-        tft.fillRect(8, metrics.footer_y, tftWidth - 16, FP * LH, bruceConfig.bgColor);
-        tft.drawCentreString(footer, tftWidth / 2, metrics.footer_y + 2, 1);
+        tft.fillRect(8, metrics.footer_y, tftWidth - 16, arUI() ? AR_LINE_H : FP * LH, bruceConfig.bgColor);
+        bleSpamDrawText(bleSpamUiText(footer), 8, metrics.footer_y + (arUI() ? 0 : 2), tftWidth - 16, 1);
     }
 }
 
 static int bleSpamListLoop(
-    const String &title, int itemCount, int initialIndex, const std::function<const char *(int)> &labelFn,
+    const String &title, int itemCount, int initialIndex, const std::function<String(int)> &labelFn,
     const char *footer
 ) {
     if (itemCount <= 0) return -1;
@@ -1127,6 +1198,11 @@ static const char *bleSpamGetDeviceName(BleSpamAttackType type, int index) {
         case BLE_SPAM_ATTACK_RANDOM_ALL:
         default: return "Random / All";
     }
+}
+
+static String bleSpamDeviceDisplayName(BleSpamAttackType type, int index) {
+    const char *name = bleSpamGetDeviceName(type, index);
+    return name == bleSpamDeviceNameBuf ? String(name) : bleSpamUiText(name);
 }
 
 #if !defined(LITE_VERSION)
@@ -1707,8 +1783,42 @@ static void bleSpamUpdateStats(BleSpamRunState &state) {
 
 static String bleSpamFormatMs(uint32_t ms) { return String(ms) + " ms"; }
 
+static String bleSpamStatsText(uint32_t sent, float rate) {
+    char count[16], packets[24];
+    snprintf(count, sizeof(count), "%06lu", static_cast<unsigned long>(sent));
+    snprintf(packets, sizeof(packets), "%.1f", rate);
+    if (arUI()) return String("مرسل: ") + count + "  حزمة/ث: " + packets;
+    return String("Sent: ") + count + "  Pkt/s: " + packets;
+}
+
+static String bleSpamConfigValueText(const String &value) {
+    if (!arUI()) return value;
+    static const struct {
+        const char *english;
+        const char *arabic;
+    } labels[] = {
+        {"MAX", "قصوى"},
+        {"HIGH", "عالية"},
+        {"MEDIUM", "متوسطة"},
+        {"LOW", "منخفضة"},
+        {"Off", "متوقف"},
+        {"Every Packet", "كل حزمة"},
+        {"Every 2 Packets", "كل حزمتين"},
+        {"Every 3 Packets", "كل 3 حزم"},
+        {"Every 5 Packets", "كل 5 حزم"},
+        {"Every 10 Packets", "كل 10 حزم"},
+        {"Every 25 Packets", "كل 25 حزمة"},
+        {"Every 50 Packets", "كل 50 حزمة"}
+    };
+    for (const auto &label : labels) {
+        if (value == label.english) return label.arabic;
+    }
+    return value;
+}
+
 static void bleSpamRenderConfigRows(
-    const BleSpamConfig &config, int cursor, const BleSpamEditState &editState, int startY, int rowH
+    const BleSpamConfig &config, int cursor, const BleSpamEditState &editState, int startY, int rowH,
+    bool localizeConfig = false
 ) {
     tft.setTextSize(FP);
 
@@ -1730,11 +1840,21 @@ static void bleSpamRenderConfigRows(
         tft.fillRect(10, rowY, tftWidth - 20, rowH, bruceConfig.bgColor);
         uint16_t fg = selected ? TFT_YELLOW : bruceConfig.priColor;
         tft.setTextColor(fg, bruceConfig.bgColor);
-        tft.drawString(rows[i].label, 12, rowY + 2, 1);
-
-        String valueText = rows[i].value;
+        String valueText = localizeConfig ? bleSpamConfigValueText(rows[i].value) : rows[i].value;
         if (editing) valueText = "[ " + valueText + " ]";
-        tft.drawRightString(valueText, tftWidth - 12, rowY + 2, 1);
+        if (localizeConfig && arUI()) {
+            // Keep label and value in separate boxes; Arabic needs an 18 px line.
+            tft.setTextFont(1);
+            int valueWidth = arIsArabic(valueText) ? arTextWidth(valueText) : tft.textWidth(valueText, 1);
+            valueWidth = min(valueWidth, max(1, (tftWidth - 32) / 2));
+            int labelX = 12 + valueWidth + 8;
+            drawUiString(rows[i].label, labelX, rowY, tftWidth - 12 - labelX, 0);
+            int valueH = arIsArabic(valueText) ? AR_LINE_H : FP * LH;
+            drawUiString(valueText, 12, rowY + max(0, (rowH - valueH) / 2), valueWidth, 2);
+        } else {
+            tft.drawString(rows[i].label, 12, rowY + 2, 1);
+            tft.drawRightString(valueText, tftWidth - 12, rowY + 2, 1);
+        }
     }
 }
 
@@ -1747,31 +1867,34 @@ bleSpamConfigScreen(const BleSpamSelection &selection, BleSpamConfig &config, bo
 
     while (true) {
         if (!layoutDrawn) {
-            String title =
-                String(bleSpamGetDeviceName(selection.attack_type, selection.device_index)) + " > Config";
-            drawMainBorderWithTitle(bleSpamMakeTitle(title));
+            String title = bleSpamDeviceDisplayName(selection.attack_type, selection.device_index) +
+                           " > " + arTr("Config");
+            // printTitle clips shaped Arabic safely; the legacy helper truncates raw bytes.
+            drawMainBorderWithTitle(arUI() ? title : bleSpamMakeTitle(title));
             layoutDrawn = true;
             redrawRows = true;
         }
 
         if (redrawRows) {
-            int rowStart = BORDER_PAD_Y + FM * LH + 10;
-            int footerH = FP * LH + 4;
+            int rowStart = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 2 : FM * LH + 10);
+            int footerH = arUI() ? AR_LINE_H : FP * LH + 4;
             int footerY = tftHeight - footerH - 8;
             int available = footerY - rowStart - 4;
-            int rowH = max(1, min(FP * LH + 4, available / 5));
+            int rowH = max(1, min(arUI() ? AR_LINE_H : FP * LH + 4, available / 5));
             int startRowY = rowStart + rowH * 4;
 
-            bleSpamRenderConfigRows(config, cursor, editState, rowStart, rowH);
+            bleSpamRenderConfigRows(config, cursor, editState, rowStart, rowH, true);
 
             tft.fillRect(10, startRowY, tftWidth - 20, rowH, bruceConfig.bgColor);
             uint16_t startColor = (cursor == 4) ? TFT_YELLOW : bruceConfig.priColor;
             tft.setTextColor(startColor, bruceConfig.bgColor);
-            tft.drawCentreString("[ Start ]", tftWidth / 2, startRowY + 2, 1);
+            if (arUI()) drawUiString("[ " + arTr("Start") + " ]", 10, startRowY, tftWidth - 20, 1);
+            else tft.drawCentreString("[ Start ]", tftWidth / 2, startRowY + 2, 1);
 
             tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
             tft.fillRect(8, footerY, tftWidth - 16, footerH, bruceConfig.bgColor);
-            tft.drawCentreString("Click=Select  ESC=Back", tftWidth / 2, footerY + 2, 1);
+            if (arUI()) drawUiString("اضغط للاختيار  ESC للرجوع", 8, footerY, tftWidth - 16, 1);
+            else tft.drawCentreString("Click=Select  ESC=Back", tftWidth / 2, footerY + 2, 1);
 
             redrawRows = false;
         }
@@ -1863,23 +1986,23 @@ static void bleSpamRenderRunningScreen(
     static int rowH = 0;
 
     if (fullRedraw) {
-        String title = bleSpamGetDeviceName(selection.attack_type, selection.device_index);
+        String title = bleSpamDeviceDisplayName(selection.attack_type, selection.device_index);
         drawMainBorderWithTitle(bleSpamMakeTitle(title));
 
-        statsY = BORDER_PAD_Y + FM * LH + 8;
-        int footerH = FP * LH + 4;
+        statsY = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 2 : FM * LH + 8);
+        int footerH = arUI() ? AR_LINE_H : FP * LH + 4;
         int footerY = tftHeight - footerH - 8;
-        int sepGap = 4;
+        int sepGap = arUI() ? 2 : 4;
         int available = footerY - statsY - sepGap - 2;
-        rowH = max(1, min(FP * LH + 4, available / 6));
-        configStartY = statsY + rowH * 2 + sepGap;
+        rowH = max(1, min(arUI() ? AR_LINE_H : FP * LH + 4, available / (arUI() ? 5 : 6)));
+        configStartY = statsY + rowH * (arUI() ? 1 : 2) + sepGap;
 
-        tft.drawFastHLine(8, statsY + rowH * 2 - 2, tftWidth - 16, bruceConfig.priColor);
+        tft.drawFastHLine(8, configStartY - sepGap, tftWidth - 16, bruceConfig.priColor);
         tft.drawFastHLine(8, configStartY + rowH * 4 - 2, tftWidth - 16, bruceConfig.priColor);
 
         tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
         tft.fillRect(8, footerY, tftWidth - 16, footerH, bruceConfig.bgColor);
-        tft.drawCentreString("Click=Edit  ESC=Stop", tftWidth / 2, footerY + 2, 1);
+        bleSpamDrawText(bleSpamUiText("Click=Edit  ESC=Stop"), 8, footerY + (arUI() ? 0 : 2), tftWidth - 16, 1);
     }
 
     if (blinkDirty) {
@@ -1895,19 +2018,22 @@ static void bleSpamRenderRunningScreen(
         tft.setTextSize(FP);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
 
-        tft.fillRect(10, statsY, tftWidth - 20, rowH * 2, bruceConfig.bgColor);
-        char buf[24];
-        snprintf(buf, sizeof(buf), "Sent:   %06lu", (unsigned long)displaySent);
-        tft.drawString(buf, 12, statsY + 2, 1);
-
-        snprintf(buf, sizeof(buf), "Pkt/s:  %.1f", displayPkt);
-        tft.drawString(buf, 12, statsY + rowH + 2, 1);
+        tft.fillRect(10, statsY, tftWidth - 20, rowH * (arUI() ? 1 : 2), bruceConfig.bgColor);
+        if (arUI()) {
+            bleSpamDrawText(bleSpamStatsText(displaySent, displayPkt), 12, statsY, tftWidth - 24);
+        } else {
+            char buf[24];
+            snprintf(buf, sizeof(buf), "Sent:   %06lu", (unsigned long)displaySent);
+            tft.drawString(buf, 12, statsY + 2, 1);
+            snprintf(buf, sizeof(buf), "Pkt/s:  %.1f", displayPkt);
+            tft.drawString(buf, 12, statsY + rowH + 2, 1);
+        }
     }
 
     if (configDirty) {
         BleSpamEditState viewEdit = editState;
         int drawCursor = cursor;
-        bleSpamRenderConfigRows(config, drawCursor, viewEdit, configStartY, rowH);
+        bleSpamRenderConfigRows(config, drawCursor, viewEdit, configStartY, rowH, true);
     }
 }
 
@@ -1921,26 +2047,25 @@ static bool bleSpamStoppedPrompt(const BleSpamSelection &selection, uint32_t sen
     while (true) {
         if (redraw) {
             if (!layoutDrawn) {
-                String title =
-                    String(bleSpamGetDeviceName(selection.attack_type, selection.device_index)) + " STOPPED";
+                String title = bleSpamDeviceDisplayName(selection.attack_type, selection.device_index) +
+                               " " + bleSpamUiText("STOPPED");
                 drawMainBorderWithTitle(bleSpamMakeTitle(title));
 
                 tft.setTextSize(FP);
-                char buf[32];
-                snprintf(buf, sizeof(buf), "Sent: %06lu  Pkt/s: 0.0", (unsigned long)sentCount);
-                int statsY = BORDER_PAD_Y + FM * LH + 8;
-                tft.fillRect(10, statsY, tftWidth - 20, FP * LH + 6, bruceConfig.bgColor);
-                tft.drawString(buf, 12, statsY + 2, 1);
+                int statsY = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 2 : FM * LH + 8);
+                tft.fillRect(10, statsY, tftWidth - 20, arUI() ? AR_LINE_H : FP * LH + 6, bruceConfig.bgColor);
+                bleSpamDrawText(bleSpamStatsText(sentCount, 0), 12, statsY + (arUI() ? 0 : 2), tftWidth - 24, arUI() ? 0 : 2);
 
                 tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-                int footerY = tftHeight - FP * LH - 12;
-                tft.fillRect(8, footerY, tftWidth - 16, FP * LH + 4, bruceConfig.bgColor);
-                tft.drawCentreString("Click=Select  ESC=Back", tftWidth / 2, footerY + 2, 1);
+                int footerH = arUI() ? AR_LINE_H : FP * LH + 4;
+                int footerY = tftHeight - footerH - 8;
+                tft.fillRect(8, footerY, tftWidth - 16, footerH, bruceConfig.bgColor);
+                bleSpamDrawText(bleSpamUiText("Click=Select  ESC=Back"), 8, footerY + (arUI() ? 0 : 2), tftWidth - 16, 1);
                 layoutDrawn = true;
             }
 
-            int rowH = max(12, FP * LH + 4);
-            int listY = BORDER_PAD_Y + FM * LH + 8 + rowH * 2;
+            int rowH = arUI() ? AR_LINE_H : max(12, FP * LH + 4);
+            int listY = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 2 : FM * LH + 8) + rowH * 2;
             for (int i = 0; i < optionCount; i++) {
                 int rowY = listY + i * rowH;
                 bool selected = (i == cursor);
@@ -1948,7 +2073,8 @@ static bool bleSpamStoppedPrompt(const BleSpamSelection &selection, uint32_t sen
                 uint16_t fg = selected ? bruceConfig.bgColor : bruceConfig.priColor;
                 tft.fillRect(10, rowY, tftWidth - 20, rowH, bg);
                 tft.setTextColor(fg, bg);
-                tft.drawString(String(selected ? "> " : "  ") + options[i], 12, rowY + 2, 1);
+                if (arUI()) bleSpamDrawText(bleSpamUiText(options[i]), 12, rowY, tftWidth - 24);
+                else tft.drawString(String(selected ? "> " : "  ") + options[i], 12, rowY + 2, 1);
             }
 
             redraw = false;
@@ -2126,8 +2252,8 @@ static int bleSpamTwoOptionPrompt(const String &title, const char *opt0, const c
                 drawMainBorderWithTitle(bleSpamMakeTitle(title));
                 layoutDrawn = true;
             }
-            int rowH = max(12, FP * LH + 4);
-            int startY = BORDER_PAD_Y + FM * LH + 16;
+            int rowH = arUI() ? AR_LINE_H : max(12, FP * LH + 4);
+            int startY = BORDER_PAD_Y + (arUI() ? AR_LINE_H + 8 : FM * LH + 16);
             for (int i = 0; i < 2; i++) {
                 int rowY = startY + i * rowH;
                 bool sel = (i == cursor);
@@ -2136,7 +2262,8 @@ static int bleSpamTwoOptionPrompt(const String &title, const char *opt0, const c
                 tft.fillRect(10, rowY, tftWidth - 20, rowH, bg);
                 tft.setTextColor(fg, bg);
                 tft.setTextSize(FP);
-                tft.drawString(String(sel ? "> " : "  ") + (i == 0 ? opt0 : opt1), 14, rowY + 2, 1);
+                if (arUI()) bleSpamDrawText(bleSpamUiText(i == 0 ? opt0 : opt1), 14, rowY, tftWidth - 28);
+                else tft.drawString(String(sel ? "> " : "  ") + (i == 0 ? opt0 : opt1), 14, rowY + 2, 1);
             }
             redraw = false;
         }
@@ -2174,7 +2301,7 @@ static bool bleSpamHandleCustomNameDevice(
 
     if (deviceIndex == addNewIdx) {
         // User tapped "+ Add New Custom Name"
-        String newName = keyboard("", 24, "Enter name");
+        String newName = keyboard("", 24, bleSpamUiText("Enter name"));
         if (newName == "\x1B" || newName.length() == 0) return false;
         saved.push_back(newName);
         bleSpamSaveCustomNames(ns, saved);
@@ -2214,10 +2341,10 @@ static void bleSpamMenuUi() {
 
     while (true) {
         int attackIndex = bleSpamListLoop(
-            "BLE Spam",
+            bleSpamUiText("BLE Spam"),
             bleSpamGetAttackOptionCount(),
             0,
-            [](int idx) { return bleSpamGetAttackLabel(idx); },
+            [](int idx) { return bleSpamUiText(bleSpamGetAttackLabel(idx)); },
             "Click=Select  ESC=Back"
         );
 
@@ -2243,10 +2370,10 @@ static void bleSpamMenuUi() {
         while (true) {
             int deviceCount = bleSpamGetDeviceCount(selection.attack_type);
             int deviceIndex = bleSpamListLoop(
-                String(bleSpamGetAttackLabel(attackIndex)) + " > Device",
+                bleSpamUiText(bleSpamGetAttackLabel(attackIndex)) + " > " + bleSpamUiText("Device"),
                 deviceCount,
                 0,
-                [&](int idx) { return bleSpamGetDeviceName(selection.attack_type, idx); },
+                [&](int idx) { return bleSpamDeviceDisplayName(selection.attack_type, idx); },
                 "Click=Select  ESC=Back"
             );
 

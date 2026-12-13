@@ -161,47 +161,54 @@ void GPSTracker::create_filename() {
     filename = String(timestamp) + "_gps_tracker.gpx";
 }
 
-void GPSTracker::add_initial_file_data(File file) {
-    file.println("<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>");
-    file.println("<?xml-stylesheet type=\"text/xsl\" href=\"details.xsl\"?>");
-    file.println("<gpx");
-    file.println("  version=\"1.1\"");
-    file.println("  creator=\"Bruce Firmware\"");
-    file.println("  xmlns=\"http://www.topografix.com/GPX/1/1\"");
-    file.println("  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"");
-    file.println(
-        "  xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\""
-    );
-    file.println(">");
-    file.println("  <metadata>");
-    file.println("    <name>Bruce GPS Tracker</name>");
-    file.println("    <desc>GPS Tracker using Bruce Firmware</desc>");
-    file.println("    <link href=\"https://bruce.computer\">");
-    file.println("      <text>Bruce Website</text>");
-    file.println("    </link>");
-    file.println("  </metadata>");
-    file.println("  <trk>");
-    file.println("    <name>Bruce Route</name>");
-    file.println("    <desc>GPS route captured by Bruce firmware</desc>");
-    file.println("    <trkseg>");
+bool GPSTracker::add_initial_file_data(File file) {
+    static const char header[] =
+        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\" standalone=\"yes\"?>\r\n"
+        "<?xml-stylesheet type=\"text/xsl\" href=\"details.xsl\"?>\r\n"
+        "<gpx\r\n"
+        "  version=\"1.1\"\r\n"
+        "  creator=\"Bruce Firmware\"\r\n"
+        "  xmlns=\"http://www.topografix.com/GPX/1/1\"\r\n"
+        "  xmlns:xsi=\"http://www.w3.org/2001/XMLSchema-instance\"\r\n"
+        "  xsi:schemaLocation=\"http://www.topografix.com/GPX/1/1 http://www.topografix.com/GPX/1/1/gpx.xsd\"\r\n"
+        ">\r\n"
+        "  <metadata>\r\n"
+        "    <name>Bruce GPS Tracker</name>\r\n"
+        "    <desc>GPS Tracker using Bruce Firmware</desc>\r\n"
+        "    <link href=\"https://bruce.computer\">\r\n"
+        "      <text>Bruce Website</text>\r\n"
+        "    </link>\r\n"
+        "  </metadata>\r\n"
+        "  <trk>\r\n"
+        "    <name>Bruce Route</name>\r\n"
+        "    <desc>GPS route captured by Bruce firmware</desc>\r\n"
+        "    <trkseg>\r\n";
+    return file.write(reinterpret_cast<const uint8_t *>(header), sizeof(header) - 1) == sizeof(header) - 1;
 }
 
 void GPSTracker::add_final_file_data() {
+    // A failed write may have left a partial record; retain it for recovery, not as a complete GPX.
+    if (storageWriteFailed) return;
     FS *fs;
     if (!getFsStorage(fs)) return;
     if (filename == "" || !(*fs).exists("/BruceGPS/" + filename)) return;
 
     File file = (*fs).open("/BruceGPS/" + filename, FILE_APPEND);
 
-    if (!file) return;
-    file.println("    </trkseg>");
-    file.println("  </trk>");
-    file.println("</gpx>");
+    static const char footer[] = "    </trkseg>\r\n  </trk>\r\n</gpx>\r\n";
+    if (!file || file.write(reinterpret_cast<const uint8_t *>(footer), sizeof(footer) - 1) != sizeof(footer) - 1) {
+        storageWriteFailed = true;
+        displayError("GPS save failed", true);
+    }
 
     file.close();
 }
 
 void GPSTracker::add_coord() {
+    if (storageWriteFailed) {
+        returnToMenu = true;
+        return;
+    }
     FS *fs;
     if (!getFsStorage(fs)) {
         padprintln("Storage setup error");
@@ -223,14 +230,28 @@ void GPSTracker::add_coord() {
         return;
     }
 
-    if (is_new_file) add_initial_file_data(file);
-
-    file.printf("      <trkpt lat=\"%f\" lon=\"%f\">\n", gps.location.lat(), gps.location.lng());
-    file.println("        <sym>Waypoint</sym>");
-    file.printf("        <ele>%f</ele>\n", gps.altitude.meters());
-    file.printf("        <hdop>%f</hdop>\n", gps.hdop.hdop());
-    file.printf("        <sat>%ld</sat>\n", gps.satellites.value());
-    file.println("      </trkpt>");
+    char record[384];
+    int length = snprintf(
+        record, sizeof(record),
+        "      <trkpt lat=\"%f\" lon=\"%f\">\n"
+        "        <sym>Waypoint</sym>\r\n"
+        "        <ele>%f</ele>\n"
+        "        <hdop>%f</hdop>\n"
+        "        <sat>%lu</sat>\n"
+        "      </trkpt>\r\n",
+        gps.location.lat(), gps.location.lng(), gps.altitude.meters(), gps.hdop.hdop(),
+        static_cast<unsigned long>(gps.satellites.value())
+    );
+    bool saved = length > 0 && static_cast<size_t>(length) < sizeof(record);
+    if (saved && is_new_file) saved = add_initial_file_data(file);
+    if (saved) saved = file.write(reinterpret_cast<const uint8_t *>(record), length) == static_cast<size_t>(length);
+    if (!saved) {
+        storageWriteFailed = true;
+        returnToMenu = true;
+        file.close();
+        displayError("GPS save failed", true);
+        return;
+    }
 
     gpsCoordCount++;
 

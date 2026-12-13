@@ -4,6 +4,7 @@
 #include "core/ram_profile.h"
 #include "core/utils.h"
 #include "core/wifi/wifi_common.h"
+#include "esp_bt.h"
 #include "esp_mac.h"
 #include "modules/badusb_ble/ducky_typer.h"
 #if !defined(LITE_VERSION)
@@ -90,25 +91,89 @@ static AdvertisedDeviceCallbacks g_scanCallbacks;
 
 static bool is_ble_inited = false;
 
-void stopBLEStack() {
-    if (pBLEScan) {
+static void logBleLifecycle(const char *phase, int result = -1) {
+    const unsigned long time = millis();
+    const bool appInitialized = is_ble_inited;
+    const bool nimbleInitialized = BLEDevice::isInitialized();
+    const int controller = static_cast<int>(esp_bt_controller_get_status());
+    const unsigned long dma = radioLargestDmaBlock();
+    const unsigned long freeDma = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    const unsigned long heap = ESP.getFreeHeap();
+    const unsigned long capacity = options.capacity();
+    const bool hasScan = pBLEScan != nullptr;
+    multi_heap_info_t dmaInfo{};
+    multi_heap_info_t internalInfo{};
+    heap_caps_get_info(&dmaInfo, MALLOC_CAP_DMA);
+    heap_caps_get_info(&internalInfo, MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT);
+    char line[192];
+    auto writeLine = [&line](int length) {
+        if (length <= 0) return;
+        const size_t count = static_cast<size_t>(length);
+        Serial.write(reinterpret_cast<const uint8_t *>(line), count < sizeof(line) ? count : sizeof(line) - 1);
+    };
+    writeLine(snprintf(
+        line, sizeof(line),
+        "[BLE-LIFE] %s t=%lu app=%d nimble=%d ctl=%d dma=%lu free_dma=%lu heap=%lu opts=%lu scan=%d rc=%d\n",
+        phase, time, appInitialized, nimbleInitialized, controller, dma, freeDma, heap, capacity, hasScan,
+        result
+    ));
+    const multi_heap_info_t *infos[] = {&dmaInfo, &internalInfo};
+    const char *caps[] = {"dma", "internal8"};
+    for (size_t i = 0; i < 2; i++) {
+        const multi_heap_info_t &info = *infos[i];
+        writeLine(snprintf(
+            line, sizeof(line),
+            "[BLE-HEAP] %s caps=%s free=%lu big=%lu used=%lu allocated_blocks=%lu free_blocks=%lu\n",
+            phase, caps[i], static_cast<unsigned long>(info.total_free_bytes),
+            static_cast<unsigned long>(info.largest_free_block), static_cast<unsigned long>(info.total_allocated_bytes),
+            static_cast<unsigned long>(info.allocated_blocks), static_cast<unsigned long>(info.free_blocks)
+        ));
+    }
+}
+
+static bool finishBleControllerStop() {
+    // A failed init can leave an SDK controller allocation without an initialized
+    // NimBLE host. Release only after the host is stopped, and never permanently
+    // release the controller's memory (subsequent BLE tools must still work).
+    if (BLEDevice::isInitialized()) return false;
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED &&
+        esp_bt_controller_disable() != ESP_OK) return false;
+    if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED &&
+        esp_bt_controller_deinit() != ESP_OK) return false;
+    return esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_IDLE;
+}
+
+bool stopBLEStack() {
+    logBleLifecycle("stop-enter");
+    if (pBLEScan && BLEDevice::isInitialized()) {
         pBLEScan->stop();
         pBLEScan->clearResults();
-        pBLEScan = nullptr;
     }
 
-    if (is_ble_inited) {
+    bool stopped = true;
+    logBleLifecycle("stop-pre-deinit");
 #if !defined(LITE_VERSION)
-        if (BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0) {
-            BLEStateManager::deinitBLE(true);
-        } else
+    if (BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0) {
+        BLEStateManager::deinitBLE(true);
+        stopped = !BLEDevice::isInitialized();
+        logBleLifecycle("stop-post-mgr", stopped);
+    } else
 #endif
-            if (BLEDevice::getScan() != nullptr || BLEDevice::getAdvertising() != nullptr ||
-                BLEDevice::getServer() != nullptr || BLEConnected) {
-            BLEDevice::deinit(true);
-        }
+    {
+        // The library owns its singletons even when another module initialized it.
+        // Do not use allocating getters to decide whether cleanup is needed.
+        // Keep objects alive if stopping the host fails; a retry must not use dangling handles.
+        stopped = BLEDevice::deinit(false);
+        if (stopped) stopped = BLEDevice::deinit(true);
+        logBleLifecycle("stop-post-direct", stopped);
+    }
+    if (!stopped || BLEDevice::isInitialized()) {
+        is_ble_inited = BLEDevice::isInitialized();
+        logBleLifecycle("stop-failed");
+        return false;
     }
 
+    pBLEScan = nullptr;
     pServer = nullptr;
     pService = nullptr;
     pTxCharacteristic = nullptr;
@@ -124,6 +189,11 @@ void stopBLEStack() {
         hid_ble = nullptr;
     }
 #endif
+    // deinit(true) already deleted the library objects. Handles must stay null
+    // even if the remaining SDK controller cleanup fails and needs a retry.
+    const bool controllerStopped = finishBleControllerStop();
+    logBleLifecycle(controllerStopped ? "stop-exit" : "stop-controller-failed", controllerStopped);
+    return controllerStopped;
 }
 
 bool ble_scan_setup() {
@@ -133,25 +203,33 @@ bool ble_scan_setup() {
             delay(200);
         }
 
-        stopBLEStack();
+        if (!stopBLEStack()) return false;
         delay(100);
     }
 
     RAM_LOG("ble-scan pre-init");
+    logBleLifecycle("scan-pre-init");
 
     // FIX: Always try to init - if already init'd, it's a no-op
-    if (!radioHasMemForBle()) {
+    if (!BLEDevice::isInitialized() && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         returnToMenu = true;
         return false;
     }
 
-    BLEDevice::init("");
-    is_ble_inited = true;
+    const bool initResult = BLEDevice::init("");
+    is_ble_inited = initResult;
+    logBleLifecycle("scan-post-init", initResult);
+    if (!initResult) {
+        stopBLEStack();
+        displayError("Failed to init BLE scan", true);
+        return false;
+    }
 
     RAM_LOG("ble-scan post-init");
     pBLEScan = BLEDevice::getScan();
     if (!pBLEScan) {
+        stopBLEStack();
         displayError("Failed to get scan object", true);
         return false;
     }
@@ -179,12 +257,12 @@ bool ble_scan_setup() {
 }
 
 void ble_scan() {
+    logBleLifecycle("scan-enter");
     displayTextLine("Scanning..");
 
-    options = {};
-    options.reserve(MAX_DISPLAY_DEVICES);
+    std::vector<Option>().swap(options);
 
-    bool bleWasActiveBefore = BLEConnected || (BLEDevice::getServer() != nullptr);
+    bool bleWasActiveBefore = BLEDevice::isInitialized();
 #if !defined(LITE_VERSION)
     bleWasActiveBefore =
         bleWasActiveBefore || BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0;
@@ -206,6 +284,7 @@ void ble_scan() {
         stopScan();
         displayError("Failed to init BLE scan");
         std::vector<Option>().swap(options);
+        logBleLifecycle("scan-setup-fail");
         return;
     }
 
@@ -216,6 +295,8 @@ void ble_scan() {
         int deviceCount = foundDevices.getCount();
         int processedCount = 0;
         int maxToProcess = min(deviceCount, MAX_DISPLAY_DEVICES);
+        // Reserve only the observed bounded list, after controller allocation.
+        options.reserve(maxToProcess + 1);
 
         for (int i = 0; i < maxToProcess && processedCount < MAX_DISPLAY_DEVICES; i++) {
             const NimBLEAdvertisedDevice *advertisedDevice = foundDevices.getDevice(i);
@@ -246,6 +327,7 @@ void ble_scan() {
         if (pBLEScan) { pBLEScan->clearResults(); }
         displayError("BLE scan error");
         std::vector<Option>().swap(options);
+        logBleLifecycle("scan-catch");
         return;
     }
 
@@ -261,6 +343,7 @@ void ble_scan() {
 
     // Release the scan menu's enlarged capacity after its callbacks are no longer in use.
     std::vector<Option>().swap(options);
+    logBleLifecycle("scan-release");
 }
 
 bool initBLEServer() {

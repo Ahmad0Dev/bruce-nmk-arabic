@@ -172,17 +172,24 @@ bool sendLoraMessage(String &payload) {
     if (!intlora) return false;
     loraInterruptEnabled = false;
     int state = RADIOLIB_ERR_NONE;
+    int receiveState = RADIOLIB_ERR_NONE;
     if (loraRadioVariant == LoRaRadioVariant::SX1276 && lora1276) {
         state = lora1276->transmit(payload);
-        lora1276->startReceive();
+        receiveState = lora1276->startReceive();
     } else if (loraRadioVariant == LoRaRadioVariant::SX1262 && lora1262) {
         state = lora1262->transmit(payload);
-        lora1262->startReceive();
+        receiveState = lora1262->startReceive();
     } else {
         loraInterruptEnabled = true;
         return false;
     }
     loraInterruptEnabled = true;
+    if (receiveState != RADIOLIB_ERR_NONE) {
+        intlora = false;
+        Serial.printf("LoRa receive restart failed: %d\n", receiveState);
+        displayError("LoRa receive failed");
+        return false;
+    }
     if (state != RADIOLIB_ERR_NONE) {
         Serial.printf("LoRa transmit failed: %d\n", state);
         displayError("LoRa send failed");
@@ -211,12 +218,18 @@ void reciveMessage() {
     } else {
         Serial.printf("LoRa read failed: %d\n", state);
     }
+    int receiveState = -1;
     if (loraRadioVariant == LoRaRadioVariant::SX1262 && lora1262) {
-        lora1262->startReceive();
+        receiveState = lora1262->startReceive();
     } else if (lora1276) {
-        lora1276->startReceive();
+        receiveState = lora1276->startReceive();
     }
     loraInterruptEnabled = true;
+    if (receiveState != RADIOLIB_ERR_NONE) {
+        intlora = false;
+        Serial.printf("LoRa receive restart failed: %d\n", receiveState);
+        displayError("LoRa receive failed");
+    }
 }
 
 // render stuff

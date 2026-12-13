@@ -48,11 +48,17 @@ const Dialog = {
     }
   },
   show: function (dialogName) {
+    if (dialogName !== "editor" && !canLeaveEditor()) return false;
+    stopAutoReload();
     this._bg(true);
     let dialog = $(".dialog." + dialogName);
     dialog.classList.remove("hidden");
+    if (dialogName === "navigator") autoReloadScreen();
+    return true;
   },
   hide: function () {
+    if (!canLeaveEditor()) return false;
+    stopAutoReload();
     this._bg(false);
     this.loading.hide();
 
@@ -129,57 +135,76 @@ function handleAuthError() {
   }
 }
 
-async function requestGet(url, data) {
-  return new Promise((resolve, reject) => {
-    let req = new XMLHttpRequest();
-    let realUrl = url;
-    if (IS_DEV) realUrl = "/bruce" + url;
-    if (data) {
-      let urlParams = new URLSearchParams(data);
-      realUrl += "?" + urlParams.toString();
-    }
-    req.open("GET", realUrl, true);
-    req.onload = () => {
-      if (req.status >= 200 && req.status < 300) {
-        resolve(req.responseText);
-      } else if (req.status === 401) {
-        handleAuthError();
-        reject(new Error(`غير مصرح بالدخول (401)`));
-      } else {
-        reject(new Error(`تعذر الطلب: ${req.status}`));
-      }
-    };
-    req.onerror = () => {
-      reject(new Error("تعذر الاتصال بالشبكة"));
-    };
-    req.send();
-  });
+function recoveryNote(response) {
+  const match = /(?:^|\n)Previous file preserved at: ([^\r\n]+)/.exec(response || "");
+  return match ? "\nالنسخة السابقة محفوظة في: " + match[1] : "";
 }
 
-async function requestPost(url, data) {
-  return new Promise((resolve, reject) => {
-    let fd = new FormData();
-    for (let key in data) {
-      if (data.hasOwnProperty(key)) fd.append(key, data[key]);
-    }
+function apiErrorMessage(status, response) {
+  const messages = {
+    400: "البيانات أو المسار غير صالح",
+    401: "غير مصرح بالدخول",
+    404: "الملف أو المسار غير موجود",
+    409: "يوجد ملف أو مجلد بهذا الاسم",
+    413: "حجم البيانات يتجاوز الحد المسموح",
+    503: "الجهاز أو التخزين غير متاح مؤقتًا",
+    507: "تعذر إتمام الحفظ في التخزين",
+  };
+  return `${messages[status] || "تعذر الطلب"} (${status})` + recoveryNote(response);
+}
 
-    let realUrl = url;
-    if (IS_DEV) realUrl = "/bruce" + url;
-    let req = new XMLHttpRequest();
-    req.open("POST", realUrl, true);
+function request(url, data, method = "GET") {
+  return new Promise((resolve, reject) => {
+    const req = new XMLHttpRequest();
+    let realUrl = (IS_DEV ? "/bruce" : "") + url;
+    let body = null;
+    if (method === "GET" && data) {
+      realUrl += (realUrl.includes("?") ? "&" : "?") + new URLSearchParams(data);
+    } else if (data) {
+      body = new FormData();
+      for (const [key, value] of Object.entries(data)) body.append(key, value);
+    }
+    req.open(method, realUrl, true);
+    req.timeout = 15000;
     req.onload = () => {
-      if (req.status >= 200 && req.status < 300) {
-        resolve(req.responseText);
-      } else if (req.status === 401) {
-        handleAuthError();
-        reject(new Error(`غير مصرح بالدخول (401)`));
-      } else {
-        reject(new Error(`Request failed with status ${req.status}`));
-      }
+      if (req.status >= 200 && req.status < 300) return resolve(req.responseText);
+      if (req.status === 401) handleAuthError();
+      const error = new Error(apiErrorMessage(req.status, req.responseText));
+      error.status = req.status;
+      reject(error);
     };
-    req.onerror = () => reject(new Error("تعذر الاتصال بالشبكة"));
-    req.send(fd);
+    const connectionError = (message) => {
+      const error = new Error(message);
+      error.connection = true;
+      reject(error);
+    };
+    req.onerror = () => connectionError("تعذر الاتصال بالشبكة");
+    req.ontimeout = () => connectionError("انتهت مهلة الاتصال بالشبكة");
+    req.onabort = () => connectionError("أُلغي الطلب");
+    req.send(body);
   });
+}
+function requestGet(url, data) { return request(url, data); }
+function requestPost(url, data) { return request(url, data, "POST"); }
+
+// Legacy devices sometimes return HTTP 200 for a failed mutation.
+// Apply this only to operation results, never to arbitrary file contents.
+function requireSuccess(result) {
+  if (/^\s*(fail(?:ed)?|error)\b/i.test(result)) throw new Error("فشل تنفيذ العملية" + recoveryNote(result));
+  if (/^\s*\{/.test(result)) {
+    const response = JSON.parse(result);
+    if (response.ok === false) throw new Error("فشل تنفيذ العملية" + recoveryNote(response.error));
+  }
+  const recovery = recoveryNote(result);
+  if (recovery) alert("اكتملت العملية مع الاحتفاظ بنسخة سابقة." + recovery);
+  return result;
+}
+
+function canLeaveEditor() {
+  if (!$(".dialog.editor:not(.hidden)")) return true;
+  if (EDITOR_SAVING) return false;
+  const editor = $(".dialog.editor .file-content");
+  return !isModified(editor) || confirm("توجد تغييرات غير محفوظة. هل تريد تجاهلها؟");
 }
 
 function stringToId(str) {
@@ -214,27 +239,21 @@ function appendFileToQueue(files) {
   }
 }
 async function appendDroppedFiles(entry) {
-  return new Promise((resolve, reject) => {
-    if (entry.isFile) {
-      entry.file((file) => {
-        let fileWithPath = new File([file], entry.fullPath.substring(1), {
-          type: file.type,
-        });
-        appendFileToQueue([fileWithPath]);
-        _queueUpload.push(fileWithPath);
-        resolve();
-      });
-    } else if (entry.isDirectory) {
-      let proms = [];
-      let reader = entry.createReader();
-      reader.readEntries((entries) => {
-        for (let e of entries) proms.push(appendDroppedFiles(e));
-      });
-
-      Promise.all(proms).then(resolve);
+  if (entry.isFile) {
+    const file = await new Promise((resolve, reject) => entry.file(resolve, reject));
+    const fileWithPath = new File([file], entry.fullPath.replace(/^\//, ""), { type: file.type });
+    appendFileToQueue([fileWithPath]);
+    _queueUpload.push(fileWithPath);
+  } else if (entry.isDirectory) {
+    const reader = entry.createReader();
+    for (;;) {
+      const entries = await new Promise((resolve, reject) => reader.readEntries(resolve, reject));
+      if (!entries.length) break;
+      for (const child of entries) await appendDroppedFiles(child);
     }
-  });
+  }
 }
+
 async function uploadFile() {
   if (_queueUpload.length === 0) {
     _runningUpload = false;
@@ -269,7 +288,7 @@ async function uploadFile() {
         uploadFile();
         resolve(req.responseText);
       } else {
-        failUpload(req.responseText || `تعذر الرفع (${req.status})`);
+        failUpload(apiErrorMessage(req.status, req.responseText));
       }
     };
     const failUpload = (message) => {
@@ -289,9 +308,11 @@ async function uploadFile() {
 async function runCommand(cmd) {
   Dialog.loading.show("جارٍ تنفيذ الأمر…");
   try {
-    await requestPost("/cm", { cmnd: cmd });
+    requireSuccess(await requestPost("/cm", { cmnd: cmd }));
+    return true;
   } catch (error) {
     alert("تعذر تنفيذ الأمر: " + error.message);
+    return false;
   } finally {
     Dialog.loading.hide();
   }
@@ -346,29 +367,42 @@ function syncScrolling() {
   lineNumbers.scrollTop = textarea.scrollTop;
 }
 
+function parseFileList(response) {
+  const text = response.trim();
+  let files;
+  if (text.startsWith("{")) {
+    const data = JSON.parse(text);
+    if (!Array.isArray(data.files)) throw new Error("قائمة الملفات غير صالحة");
+    files = data.files.map((entry) => {
+      if (typeof entry.name !== "string" || typeof entry.path !== "string" ||
+          !entry.path.startsWith("/") || !["file", "dir"].includes(entry.type)) {
+        throw new Error("بيانات ملف غير صالحة");
+      }
+      return { type: entry.type === "file" ? "Fi" : "Fo", name: entry.name,
+        path: entry.path, size: typeof entry.size === "number" ? entry.size + " B" : String(entry.size ?? "") };
+    });
+  } else {
+    // Greedy name captures embedded colons; the first and last delimiters are structural.
+    files = text ? text.split("\n").filter(Boolean).map((line) => {
+      const match = /^(Fi|Fo|pa):(.*):([^:]*)$/.exec(line.replace(/\r$/, ""));
+      if (!match) throw new Error("تعذر قراءة صيغة قائمة الملفات");
+      return { type: match[1], name: match[2], size: match[3] };
+    }).filter((entry) => entry.type !== "pa") : [];
+  }
+  if (currentPath !== "/") files.unshift({type: "pa", name: "..", size: ""});
+  return files;
+}
+
 function renderFileRow(fileList) {
   $("table.explorer tbody").innerHTML = "";
-  fileList
-    .split("\n")
-    .sort((a, b) => {
-      let [aFirst, ...aRest] = a.split(":");
-      let [bFirst, ...bRest] = b.split(":");
-
-      if (aFirst !== bFirst) {
-        return bFirst.localeCompare(aFirst);
-      }
-
-      let aRestStr = aRest.join(":").toLowerCase();
-      let bRestStr = bRest.join(":").toLowerCase();
-      return aRestStr.localeCompare(bRestStr);
-    })
-    .forEach((line) => {
+  parseFileList(fileList)
+    .sort((a, b) => a.type === b.type ? a.name.localeCompare(b.name) : (a.type === "pa" ? -1 : b.type === "pa" ? 1 : b.type.localeCompare(a.type)))
+    .forEach(({ type, name, size, path }) => {
       let e;
-      let [type, name, size] = line.split(":");
-      if (size === undefined) return;
       let dPath = (
         (currentPath.endsWith("/") ? currentPath : currentPath + "/") + name
       ).replace(/\/\//g, "/");
+      if (path) dPath = path;
       if (type === "pa") {
         if (dPath === "/") return;
         e = T.pathRow();
@@ -414,7 +448,7 @@ function renderFileRow(fileList) {
         e.querySelector(".col-name").setAttribute("title", name);
         e.querySelector(".col-action").classList.add("type-folder");
       }
-      $("table.explorer tbody").appendChild(e);
+      if (e) $("table.explorer tbody").appendChild(e);
     });
 }
 
@@ -445,62 +479,111 @@ function getURLParams() {
   };
 }
 
+function validDrive(drive) {
+  return ["SD", "LittleFS"].includes(drive) && (drive !== "SD" || sdCardAvailable)
+    ? drive : (sdCardAvailable ? "SD" : "LittleFS");
+}
+function validPath(path) {
+  return typeof path === "string" && path.startsWith("/") ? path.replace(/\/+$/, "") || "/" : "/";
+}
+let FILE_LIST_GENERATION = 0;
 async function fetchFiles(drive, path) {
+  const generation = ++FILE_LIST_GENERATION;
+  drive = validDrive(drive);
+  path = validPath(path);
   btnRefreshFolder.classList.add("reloading");
-  $("table.explorer tbody").innerHTML =
-    '<tr><td colspan="3" style="text-align:center">جارٍ التحميل…</td></tr>';
   currentDrive = drive;
   currentPath = path;
-
-  // Update URL state (preserving edit file if still valid)
-  const urlParams = getURLParams();
-  updateURL(drive, path, urlParams.editFile);
-
-  $(`.act-browse.active`)?.classList.remove("active");
-  $(`.act-browse[data-drive='${drive}']`).classList.add("active");
-  $(".current-path").textContent = drive + ":/" + path;
-  let req = await requestGet("/listfiles", {
-    fs: drive,
-    folder: path,
-  });
-  renderFileRow(req);
-  btnRefreshFolder.classList.remove("reloading");
+  updateURL(drive, path, getURLParams().editFile);
+  $(".act-browse.active")?.classList.remove("active");
+  $(`.act-browse[data-drive='${drive}']`)?.classList.add("active");
+  $(".current-path").textContent = drive + ":" + path;
+  try {
+    const result = await requestGet("/listfiles", { fs: drive, folder: path, format: "json" });
+    if (generation !== FILE_LIST_GENERATION) return false;
+    renderFileRow(result);
+    return true;
+  } catch (error) {
+    if (generation === FILE_LIST_GENERATION) alert("تعذر عرض الملفات: " + error.message);
+    return false;
+  } finally {
+    if (generation === FILE_LIST_GENERATION) btnRefreshFolder.classList.remove("reloading");
+  }
 }
 
 async function fetchSystemInfo() {
   Dialog.loading.show("جارٍ قراءة معلومات الجهاز…");
-  let req = await requestGet("/systeminfo");
-  let info = JSON.parse(req);
-  $(".bruce-version").textContent = info.BRUCE_VERSION;
-  $(".free-space .free-sd span").innerHTML =
-    `${info.SD.used} / ${info.SD.total}`;
-  $(".free-space .free-fs span").innerHTML =
-    `${info.LittleFS.used} / ${info.LittleFS.total}`;
-  sdCardAvailable = info.SD.total != "0 B";
-  Dialog.loading.hide();
+  try {
+    const info = JSON.parse(await requestGet("/systeminfo"));
+    $(".bruce-version").textContent = info.BRUCE_VERSION;
+    $(".free-space .free-sd span").textContent = `${info.SD.used} / ${info.SD.total}`;
+    $(".free-space .free-fs span").textContent = `${info.LittleFS.used} / ${info.LittleFS.total}`;
+    sdCardAvailable = info.SD.total !== "0 B";
+  } catch (error) {
+    alert("تعذر قراءة معلومات الجهاز: " + error.message);
+  } finally {
+    Dialog.loading.hide();
+  }
 }
 
+let EDITOR_SAVING = false;
 async function saveEditorFile(runFile = false) {
+  if (EDITOR_SAVING) return false;
+  EDITOR_SAVING = true;
+  const editor = $(".dialog.editor .file-content");
+  const filename = $(".dialog.editor .editor-file-name").textContent;
+  const content = editor.value;
+  const drive = editor.dataset.drive || currentDrive;
+  const saveButton = $(".act-save-edit-file");
+  const runButton = $(".act-run-edit-file");
   Dialog.loading.show("جارٍ الحفظ…");
-  let editor = $(".dialog.editor .file-content");
-  let filename = $(".dialog.editor .editor-file-name").textContent.trim();
-  if (isModified(editor)) {
-    $(".act-save-edit-file").disabled = true;
-    editor.setAttribute("data-hash", calcHash(editor.value));
-    await requestPost("/edit", {
-      fs: currentDrive,
-      name: filename,
-      content: editor.value,
-    });
-  }
-
-  if (runFile) {
-    let serial = getSerialCommand(filename);
-    if (serial !== undefined) {
-      await runCommand(serial + ' "' + filename + '"');
+  saveButton.disabled = true;
+  runButton.disabled = true;
+  try {
+    if (isModified(editor)) {
+      requireSuccess(await requestPost("/edit", { fs: drive, name: filename, content }));
+      editor.setAttribute("data-hash", calcHash(content));
     }
+    // A pending edit made during the request must not be mistaken for the saved version.
+    if (runFile && editor.value === content) {
+      const serial = getSerialCommand(filename);
+      if (serial !== undefined) return await runCommand(serial + ' "' + filename + '"');
+    }
+    return true;
+  } catch (error) {
+    alert("تعذر حفظ الملف: " + error.message);
+    return false;
+  } finally {
+    EDITOR_SAVING = false;
+    saveButton.disabled = !isModified(editor);
+    runButton.disabled = false;
+    Dialog.loading.hide();
   }
-  Dialog.loading.hide();
+}
+
+async function openEditor(file, drive = currentDrive) {
+  if (!canLeaveEditor()) return false;
+  Dialog.loading.show("جارٍ تحميل المحتوى…");
+  try {
+    const content = await requestGet("/file", { fs: validDrive(drive), name: file, action: "edit" });
+    const editor = $(".dialog.editor .file-content");
+    editor.value = content;
+    editor.dataset.drive = validDrive(drive);
+    editor.setAttribute("data-hash", calcHash(content));
+    $(".dialog.editor .editor-file-name").textContent = file;
+    $(".act-save-edit-file").disabled = true;
+    $(".act-run-edit-file").classList.toggle("hidden", getSerialCommand(file) === undefined);
+    updateLineNumbers();
+    Dialog.show("editor");
+    updateURL(currentDrive, currentPath, file);
+    return true;
+  } catch (error) {
+    alert("تعذر فتح الملف: " + error.message);
+    updateURL(currentDrive, currentPath, null);
+    return false;
+  } finally {
+    Dialog.loading.hide();
+  }
 }
 
 function isModified(target) {
@@ -510,9 +593,8 @@ function isModified(target) {
 }
 
 async function openNavigator() {
-  Dialog.show("navigator");
+  if (Dialog.show("navigator") === false) return;
   await reloadScreen();
-  autoReloadScreen();
 }
 
 let SCREEN_NAVIGATING = false;
@@ -539,6 +621,10 @@ async function reloadScreen() {
   btnForceReload.classList.add("reloading");
   try {
     let binResponse = await fetch((IS_DEV ? "/bruce" : "") + "/getscreen");
+    if (!binResponse.ok) {
+      if (binResponse.status === 401) handleAuthError();
+      throw new Error(`تعذر الطلب (${binResponse.status})`);
+    }
     let arrayBuffer = await binResponse.arrayBuffer();
     let screenData = new Uint8Array(arrayBuffer);
     await renderTFT(screenData);
@@ -553,31 +639,25 @@ async function reloadScreen() {
 
 const eConfigAutoReload = $("#navigator-auto-reload");
 let AUTO_RELOAD_SCREEN = null;
-async function taskReloader() {
-  let timer = parseInt(eConfigAutoReload.value);
-  let navigatorOpen = $(".dialog.navigator:not(.hidden)");
-  if (timer <= 0 || !navigatorOpen) {
-    if (AUTO_RELOAD_SCREEN) {
-      clearTimeout(AUTO_RELOAD_SCREEN);
-      AUTO_RELOAD_SCREEN = null;
-    }
-
-    return;
-  }
-
-  await reloadScreen();
-  setTimeout(taskReloader, timer);
-  // better use setTimeout instead of setInterval to avoid overlapping calls
+let AUTO_RELOAD_GENERATION = 0;
+function stopAutoReload() {
+  ++AUTO_RELOAD_GENERATION;
+  if (AUTO_RELOAD_SCREEN !== null) clearTimeout(AUTO_RELOAD_SCREEN);
+  AUTO_RELOAD_SCREEN = null;
 }
-async function autoReloadScreen() {
-  let timer = parseInt(eConfigAutoReload.value);
-
-  if (AUTO_RELOAD_SCREEN) {
-    clearTimeout(AUTO_RELOAD_SCREEN);
-    AUTO_RELOAD_SCREEN = null;
-  }
-
-  if (timer > 0) taskReloader();
+function autoReloadScreen() {
+  stopAutoReload();
+  const generation = AUTO_RELOAD_GENERATION;
+  const timer = Number(eConfigAutoReload.value);
+  if (!(timer > 0) || !$(".dialog.navigator:not(.hidden)")) return;
+  const tick = async () => {
+    if (generation !== AUTO_RELOAD_GENERATION || !$(".dialog.navigator:not(.hidden)")) return;
+    await reloadScreen();
+    if (generation === AUTO_RELOAD_GENERATION && $(".dialog.navigator:not(.hidden)")) {
+      AUTO_RELOAD_SCREEN = setTimeout(tick, timer);
+    }
+  };
+  AUTO_RELOAD_SCREEN = setTimeout(tick, timer);
 }
 
 /// TFT RENDER
@@ -932,8 +1012,9 @@ function drawCanvasLoading() {
 }
 
 let oldTimerSession = sessionStorage.getItem("autoReload") || "0";
-eConfigAutoReload.querySelector(`option[value="${oldTimerSession}"]`).selected =
-  true;
+if (![...eConfigAutoReload.options].some((option) => option.value === oldTimerSession)) oldTimerSession = "0";
+eConfigAutoReload.value = oldTimerSession;
+sessionStorage.setItem("autoReload", oldTimerSession);
 eConfigAutoReload.addEventListener("change", async (e) => {
   e.preventDefault();
   autoReloadScreen();
@@ -954,30 +1035,32 @@ $(".upload-area").ondrop = async (e) => {
   $(".upload-area").classList.add("hidden");
   const items = e.dataTransfer.items;
   if (!items || items.length === 0) return;
-
-  for (let i of items) {
-    let entry = i.webkitGetAsEntry();
-    if (!entry) continue;
-    await appendDroppedFiles(entry);
+  if (Dialog.show("upload") === false) return;
+  try {
+    for (const item of items) {
+      const entry = item.webkitGetAsEntry?.();
+      if (entry) await appendDroppedFiles(entry);
+    }
+    if (!_runningUpload && _queueUpload.length) await uploadFile();
+  } catch (error) {
+    _queueUpload.length = 0;
+    Dialog.hide();
+    alert("تعذر قراءة الملفات المسحوبة: " + error.message);
   }
-
-  if (!_runningUpload)
-    setTimeout(() => {
-      if (_queueUpload.length === 0) return;
-      uploadFile();
-    }, 100);
 };
 
 document.querySelectorAll(".inp-uploader").forEach((el) => {
   el.addEventListener("change", async (e) => {
-    let files = e.target.files;
+    let files = Array.from(e.target.files || []);
+    e.target.value = "";
     if (!files || files.length === 0) return;
+    if (Dialog.show("upload") === false) return;
 
     appendFileToQueue(files);
     _queueUpload.push(...files);
     if (!_runningUpload) uploadFile();
 
-    this.value = "";
+
   });
 });
 
@@ -1000,39 +1083,11 @@ $(".container").addEventListener("click", async (e) => {
   let editFileAction = e.target.closest(".act-edit-file");
   if (editFileAction) {
     e.preventDefault();
-    let editor = $(".dialog.editor .file-content");
-    let file = editFileAction.closest("tr").getAttribute("data-file");
-    if (!file) return;
-    $(".dialog.editor .editor-file-name").textContent = file;
-    editor.value = "";
-
-    // Load file content
-    Dialog.loading.show("جارٍ تحميل المحتوى…");
-    let r = await requestGet(
-      `/file?fs=${currentDrive}&name=${encodeURIComponent(file)}&action=edit`,
-    );
-    editor.value = r;
-    editor.setAttribute("data-hash", calcHash(r));
-
-    // Update line numbers
-    updateLineNumbers();
-
-    $(".act-save-edit-file").disabled = true;
-
-    let serial = getSerialCommand(file);
-    if (serial === undefined) {
-      $(".act-run-edit-file").classList.add("hidden");
-    } else {
-      $(".act-run-edit-file").classList.remove("hidden");
-    }
-
-    Dialog.loading.hide();
-    Dialog.show("editor");
-
-    // Update URL to include edit state
-    updateURL(currentDrive, currentPath, file);
+    const file = editFileAction.closest("tr").getAttribute("data-file");
+    if (file) await openEditor(file);
     return;
   }
+
 
   let oActionOInput = e.target.closest(".act-oinput");
   if (oActionOInput) {
@@ -1052,8 +1107,7 @@ $(".container").addEventListener("click", async (e) => {
         data = `${action}|${filePath}`;
       }
     } else if (action.startsWith("create")) {
-      filePath = currentPath;
-      data = `${action}|${filePath}`;
+      data = `${action}|${currentPath}`;
     } else {
       data = `${action}`;
     }
@@ -1077,16 +1131,18 @@ $(".container").addEventListener("click", async (e) => {
       return;
 
     Dialog.loading.show("جارٍ الحذف…");
-    await requestGet("/file", {
-      fs: currentDrive,
-      action: "delete",
-      name: file,
-    });
-    Dialog.loading.hide();
-    fetchSystemInfo();
-    fetchFiles(currentDrive, currentPath);
+    try {
+      requireSuccess(await requestGet("/file", { fs: currentDrive, action: "delete", name: file }));
+      await fetchSystemInfo();
+      await fetchFiles(currentDrive, currentPath);
+    } catch (error) {
+      alert("تعذر حذف الملف: " + error.message);
+    } finally {
+      Dialog.loading.hide();
+    }
     return;
   }
+
 
   let actPlay = e.target.closest(".act-play");
   if (actPlay) {
@@ -1109,69 +1165,57 @@ $(".dialog-background").addEventListener("click", async (e) => {
 });
 
 $(".act-save-oinput-file").addEventListener("click", async (e) => {
-  let dialog = $(".dialog.oinput");
-  let fileInput = $("#oinput-input");
-  let fileName = fileInput.value.trim();
-  if (!fileName) {
-    alert("أدخل اسم الملف.");
-    return;
+  const button = e.currentTarget;
+  if (button.disabled) return;
+  const dialog = $(".dialog.oinput");
+  const fileName = $("#oinput-input").value.trim();
+  if (!fileName) return alert("أدخل اسم الملف.");
+  const action = dialog.getAttribute("data-cache");
+  if (!action) return alert("لم يحدد الإجراء.");
+  const split = action.indexOf("|");
+  const actionType = split < 0 ? action : action.slice(0, split);
+  const path = split < 0 ? "" : action.slice(split + 1);
+  if (actionType !== "serial" && /[\/\x00-\x1f]/.test(fileName)) return alert("اسم الملف غير صالح.");
+  button.disabled = true;
+  Dialog.loading.show("جارٍ تنفيذ العملية…");
+  try {
+    if (actionType.startsWith("rename")) {
+      requireSuccess(await requestPost("/rename", { fs: currentDrive, filePath: path, fileName }));
+    } else if (actionType === "createFolder" || actionType === "createFile") {
+      requireSuccess(await requestGet("/file", { fs: currentDrive,
+        action: actionType === "createFolder" ? "create" : "createfile",
+        name: path.replace(/\/+$/, "") + "/" + fileName }));
+    } else if (actionType === "serial") {
+      if (!await runCommand(fileName)) return;
+    }
+    if (actionType !== "serial") await fetchFiles(currentDrive, currentPath);
+    Dialog.hide();
+  } catch (error) {
+    alert("تعذر تنفيذ العملية: " + error.message);
+  } finally {
+    button.disabled = false;
+    Dialog.loading.hide();
   }
-  let action = dialog.getAttribute("data-cache");
-  if (!action) {
-    alert("لم يحدد الإجراء.");
-    return;
-  }
-
-  let refreshList = true;
-  let [actionType, path] = action.split("|");
-  if (actionType.startsWith("rename")) {
-    Dialog.loading.show("جارٍ تغيير الاسم…");
-    await requestPost("/rename", {
-      fs: currentDrive,
-      filePath: path,
-      fileName: fileName,
-    });
-  } else if (actionType === "createFolder") {
-    Dialog.loading.show("جارٍ إنشاء المجلد…");
-    let urlQuery = new URLSearchParams({
-      fs: currentDrive,
-      action: "create",
-      name: path.replace(/\/+$/, "") + "/" + fileName,
-    });
-    await requestGet("/file?" + urlQuery.toString());
-  } else if (actionType === "createFile") {
-    Dialog.loading.show("جارٍ إنشاء الملف…");
-    let urlQuery = new URLSearchParams({
-      fs: currentDrive,
-      action: "createfile",
-      name: path.replace(/\/+$/, "") + "/" + fileName,
-    });
-    await requestGet("/file?" + urlQuery.toString());
-  } else if (actionType === "serial") {
-    Dialog.loading.show("جارٍ تنفيذ أمر الجهاز…");
-    await runCommand(fileName);
-    refreshList = false; // No need to refresh file list for serial commands
-  }
-
-  if (refreshList) fetchFiles(currentDrive, currentPath);
-  Dialog.hide();
 });
 
 $(".act-save-credential").addEventListener("click", async (e) => {
-  let username = $("#cred-username").value.trim();
-  let password = $("#cred-password").value.trim();
-  if (!username || !password) {
-    alert("أدخل اسم المستخدم وكلمة المرور.");
-    return;
-  }
-
+  const button = e.currentTarget;
+  if (button.disabled) return;
+  const username = $("#cred-username").value.trim();
+  const password = $("#cred-password").value;
+  if (!username || !password) return alert("أدخل اسم المستخدم وكلمة المرور.");
+  button.disabled = true;
   Dialog.loading.show("جارٍ حفظ بيانات الدخول…");
-  await requestGet("/wifi", {
-    usr: username,
-    pwd: password,
-  });
-  Dialog.loading.hide();
-  alert("حُفظت بيانات الدخول.");
+  try {
+    requireSuccess(await requestPost("/wifi", { usr: username, pwd: password }));
+    $("#cred-password").value = "";
+    alert("حُفظت بيانات الدخول.");
+  } catch (error) {
+    alert("تعذر حفظ بيانات الدخول: " + error.message);
+  } finally {
+    button.disabled = false;
+    Dialog.loading.hide();
+  }
 });
 
 $(".act-save-edit-file").addEventListener("click", async (e) => {
@@ -1200,14 +1244,49 @@ function updateShowHideNavigatingButton() {
     "<br>(اضغط للتبديل)";
 }
 
+let REBOOT_PENDING = false;
+async function reconnectAfterReboot() {
+  // Wait for the server to return instead of reloading into the middle of boot.
+  for (let attempt = 0; attempt < 8; attempt++) {
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 1200);
+    try {
+      const response = await fetch((IS_DEV ? "/bruce" : "") + "/systeminfo", {
+        cache: "no-store", signal: controller.signal,
+      });
+      if (response.ok || response.status === 401) {
+        location.reload();
+        return;
+      }
+    } catch (_) {
+      // A restarting device can temporarily refuse the connection.
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  REBOOT_PENDING = false;
+  alert("لم يعد الاتصال بالجهاز بعد. تأكد من تشغيله ثم أعد تحميل الصفحة.");
+}
+
 $(".act-reboot").addEventListener("click", async (e) => {
   e.preventDefault();
+  if (REBOOT_PENDING) return;
   if (!confirm("هل تريد إعادة تشغيل الجهاز؟")) return;
+  REBOOT_PENDING = true;
   Dialog.loading.show("جارٍ إعادة التشغيل…");
-  await requestGet("/reboot");
-  setTimeout(() => {
-    location.reload();
-  }, 1000);
+  let reconnect = false;
+  try {
+    requireSuccess(await requestGet("/reboot"));
+    reconnect = true;
+  } catch (error) {
+    reconnect = error.connection === true;
+    if (!reconnect) alert("تعذر إعادة التشغيل: " + error.message);
+  } finally {
+    Dialog.loading.hide();
+  }
+  if (reconnect) void reconnectAfterReboot();
+  else REBOOT_PENDING = false;
 });
 
 $(".navigator-canvas").addEventListener("click", async (e) => {
@@ -1248,8 +1327,8 @@ window.addEventListener("keydown", async (e) => {
       enter: "Sel",
       backspace: "Esc",
       m: "Menu",
-      pageup: "NextPage",
-      pagedown: "PrevPage",
+      pageup: "PrevPage",
+      pagedown: "NextPage",
     };
 
     if (key === "r") {
@@ -1270,17 +1349,6 @@ window.addEventListener("keydown", async (e) => {
   }
 
   if (key === "escape" && $(".dialog-background:not(.hidden)")) {
-    if ($(".dialog.editor:not(.hidden)")) {
-      let editor = $(".dialog.editor .file-content");
-      if (isModified(editor)) {
-        if (
-          !confirm("توجد تغييرات غير محفوظة. هل تريد تجاهلها؟")
-        ) {
-          return;
-        }
-      }
-    }
-
     let btnEscape = $(".dialog:not(.hidden) .act-escape");
     if (btnEscape) btnEscape.click();
     return;
@@ -1289,6 +1357,7 @@ window.addEventListener("keydown", async (e) => {
 
 $(".file-content").addEventListener("keydown", function (e) {
   if (!$(".dialog.editor:not(.hidden)")) return;
+  if (e.key === "Enter" && (e.altKey || e.ctrlKey || e.metaKey)) return;
 
   const textarea = this;
   const start = textarea.selectionStart;
@@ -1487,6 +1556,7 @@ $(".file-content").addEventListener("keydown", function (e) {
 
     // Find the minimum indentation level (excluding empty lines)
     const nonEmptyLines = fullLines.filter((line) => line.trim().length > 0);
+    if (nonEmptyLines.length === 0) return;
     const minIndentation = Math.min(
       ...nonEmptyLines.map(
         (line) => (line.match(leadingSpacesRegex)[0] || "").length,
@@ -1578,7 +1648,7 @@ $(".file-content").addEventListener("keydown", function (e) {
 
 $(".file-content").addEventListener("keyup", function (e) {
   if ($(".dialog.editor:not(.hidden)")) {
-    $(".act-save-edit-file").disabled = !isModified(e.target);
+    $(".act-save-edit-file").disabled = EDITOR_SAVING || !isModified(e.target);
     // Update line numbers when content changes
     updateLineNumbers();
   }
@@ -1593,161 +1663,43 @@ $(".file-content").addEventListener("scroll", function (e) {
 
 $(".file-content").addEventListener("input", function (e) {
   if ($(".dialog.editor:not(.hidden)")) {
-    // Update line numbers on any input change
+    $(".act-save-edit-file").disabled = EDITOR_SAVING || !isModified(e.target);
     updateLineNumbers();
   }
 });
 
-$(".oinput-text-submit").addEventListener("keyup", function (e) {
-  // Submit using default button on Enter key
-  if (e.key === "Enter" || e.keyCode === 13) {
+document.querySelectorAll(".oinput-text-submit").forEach((input) => {
+  input.addEventListener("keydown", function (e) {
+    if (e.key !== "Enter" || e.isComposing) return;
     e.preventDefault();
-    const dialog = this.closest(".dialog");
-    const btn = dialog.querySelector(".btn-default");
-    if (btn) btn.click();
+    const button = this.closest(".dialog")?.querySelector(".btn-default");
+    if (button && !button.disabled) button.click();
+  });
+});
+
+window.addEventListener("beforeunload", (event) => {
+  if ($(".dialog.editor:not(.hidden)") && isModified($(".file-content"))) {
+    event.preventDefault();
+    event.returnValue = "";
   }
 });
 
-// Handle browser back/forward navigation
-window.addEventListener("popstate", (event) => {
-  if (event.state && event.state.drive && event.state.path) {
-    fetchFiles(event.state.drive, event.state.path);
-
-    // Restore edit state if present
-    if (event.state.editFile) {
-      setTimeout(async () => {
-        try {
-          let editor = $(".dialog.editor .file-content");
-          $(".dialog.editor .editor-file-name").textContent =
-            event.state.editFile;
-          editor.value = "";
-
-          Dialog.loading.show("جارٍ تحميل المحتوى…");
-          let r = await requestGet(
-            `/file?fs=${event.state.drive}&name=${encodeURIComponent(event.state.editFile)}&action=edit`,
-          );
-          editor.value = r;
-          editor.setAttribute("data-hash", calcHash(r));
-
-          // Update line numbers
-          updateLineNumbers();
-
-          $(".act-save-edit-file").disabled = true;
-
-          let serial = getSerialCommand(event.state.editFile);
-          if (serial === undefined) {
-            $(".act-run-edit-file").classList.add("hidden");
-          } else {
-            $(".act-run-edit-file").classList.remove("hidden");
-          }
-
-          Dialog.loading.hide();
-          Dialog.show("editor");
-        } catch (error) {
-          console.error("Failed to restore file editor:", error);
-        }
-      }, 100);
-    }
-  } else {
-    // Fallback: parse URL parameters
-    const urlParams = getURLParams();
-    const drive = urlParams.drive || (sdCardAvailable ? "SD" : "LittleFS");
-    const path = urlParams.path || "/";
-    fetchFiles(drive, path);
-
-    // Handle edit file restoration from URL
-    if (urlParams.editFile) {
-      setTimeout(async () => {
-        try {
-          let editor = $(".dialog.editor .file-content");
-          $(".dialog.editor .editor-file-name").textContent =
-            urlParams.editFile;
-          editor.value = "";
-
-          Dialog.loading.show("جارٍ تحميل المحتوى…");
-          let r = await requestGet(
-            `/file?fs=${drive}&name=${encodeURIComponent(urlParams.editFile)}&action=edit`,
-          );
-          editor.value = r;
-          editor.setAttribute("data-hash", calcHash(r));
-
-          // Update line numbers
-          updateLineNumbers();
-
-          $(".act-save-edit-file").disabled = true;
-
-          let serial = getSerialCommand(urlParams.editFile);
-          if (serial === undefined) {
-            $(".act-run-edit-file").classList.add("hidden");
-          } else {
-            $(".act-run-edit-file").classList.remove("hidden");
-          }
-
-          Dialog.loading.hide();
-          Dialog.show("editor");
-        } catch (error) {
-          console.error("Failed to restore file editor from URL:", error);
-          updateURL(drive, path, null);
-        }
-      }, 100);
-    }
+// Restore one coherent location; a rejected discard leaves the editor and URL intact.
+window.addEventListener("popstate", async () => {
+  const params = getURLParams();
+  if (!canLeaveEditor()) {
+    updateURL(currentDrive, currentPath, $(".editor-file-name").textContent);
+    return;
   }
+  // The confirmation above owns this transition; clear the old edit before showing another view.
+  Dialog._bg(false);
+  await fetchFiles(params.drive, params.path);
+  if (params.editFile) await openEditor(params.editFile);
 });
 
 (async function () {
   await fetchSystemInfo();
-
-  // Get initial state from URL parameters or use defaults
-  const urlParams = getURLParams();
-  let initialDrive = urlParams.drive;
-  let initialPath = urlParams.path;
-  let editFile = urlParams.editFile;
-
-  // Validate and fallback to defaults if needed
-  if (!initialDrive) {
-    initialDrive = sdCardAvailable ? "SD" : "LittleFS";
-  }
-  if (!initialPath) {
-    initialPath = "/";
-  }
-
-  await fetchFiles(initialDrive, initialPath);
-
-  // If there's an edit file parameter, open the file editor
-  if (editFile) {
-    setTimeout(async () => {
-      try {
-        let editor = $(".dialog.editor .file-content");
-        $(".dialog.editor .editor-file-name").textContent = editFile;
-        editor.value = "";
-
-        // Load file content
-        Dialog.loading.show("جارٍ تحميل المحتوى…");
-        let r = await requestGet(
-          `/file?fs=${currentDrive}&name=${encodeURIComponent(editFile)}&action=edit`,
-        );
-        editor.value = r;
-        editor.setAttribute("data-hash", calcHash(r));
-
-        // Update line numbers
-        updateLineNumbers();
-
-        $(".act-save-edit-file").disabled = true;
-
-        let serial = getSerialCommand(editFile);
-        if (serial === undefined) {
-          $(".act-run-edit-file").classList.add("hidden");
-        } else {
-          $(".act-run-edit-file").classList.remove("hidden");
-        }
-
-        Dialog.loading.hide();
-        Dialog.show("editor");
-      } catch (error) {
-        console.error("Failed to open file for editing:", error);
-        // Remove edit parameter from URL if file loading fails
-        updateURL(currentDrive, currentPath, null);
-      }
-    }, 100); // Small delay to ensure the file list is loaded first
-  }
+  const params = getURLParams();
+  await fetchFiles(params.drive, params.path);
+  if (params.editFile) await openEditor(params.editFile);
 })();

@@ -1,4 +1,5 @@
 #include "settings.h"
+#include "appstore_bytecode.h"
 #include "core/led_control.h"
 #include "core/wifi/wifi_common.h"
 #include "current_year.h"
@@ -913,7 +914,6 @@ void setClock() {
             {"UTC-2 (South Georgia, Mid-Atlantic)",       -2   },
             {"UTC-1 (Azores, Cape Verde)",                -1   },
             {"UTC+0 (London, Lisbon, Casablanca)",        0    },
-            {"UTC+0.5 (Tehran)",                          0.5  },
             {"UTC+1 (Berlin, Paris, Rome)",               1    },
             {"UTC+2 (Cairo, Athens, Johannesburg)",       2    },
             {"UTC+3 (Moscow, Riyadh, Nairobi)",           3    },
@@ -945,14 +945,14 @@ void setClock() {
             if (bruceConfig.tmz == mapping.offset) { idx = i; }
 
             options.emplace_back(
-                mapping.name, [=, &mapping]() { bruceConfig.setTmz(mapping.offset); }, idx == i
+                mapping.name, [=, &mapping]() { bruceConfig.setTmz(mapping.offset); }, bruceConfig.tmz == mapping.offset
             );
             ++i;
         }
 
 #else
         constexpr float timezoneOffsets[] = {-12, -11, -10,  -9.5, -9,  -8,    -7, -6, -5,   -4,
-                                             -3,  -2,  -1,   0,    0.5, 1,     2,  3,  3.5,  4,
+                                             -3,  -2,  -1,   0,    1,     2,  3,  3.5,  4,
                                              4.5, 5,   5.5,  5.75, 6,   6.5,   7,  8,  8.75, 9,
                                              9.5, 10,  10.5, 11,   12,  12.75, 13, 14};
 
@@ -1898,9 +1898,20 @@ bool appStoreInstalled() {
     const char *target = "/BruceJS/Tools/App Store.bin";
     const char *backup = "/BruceJS/Tools/App Store.bin.bak";
     auto installed = [&](FS &fs) {
-        // Recover an interrupted rename before reporting whether the installed app is available.
-        if (!fs.exists(target) && fs.exists(backup)) fs.rename(backup, target);
-        return fs.exists(target);
+        auto valid = [&](const char *path) {
+            File file = fs.open(path, FILE_READ);
+            if (!file || file.isDirectory()) { file.close(); return false; }
+            const bool compatible = appStoreBytecodeCompatible(file.size(), [&](size_t offset, uint8_t *out, size_t count) {
+                return file.seek(offset) && file.read(out, count) == count;
+            });
+            file.close();
+            return compatible;
+        };
+        if (valid(target)) return true;
+        // An interrupted install can leave the old valid program in .bak.
+        // Do not restore another invalid file or destroy an obstructing directory.
+        if (!fs.exists(target) && valid(backup) && fs.rename(backup, target)) return valid(target);
+        return false;
     };
     const bool internal = installed(LittleFS);
     const bool external = sdcardMounted && installed(SD);
@@ -1969,7 +1980,7 @@ void installAppStoreJS() {
     }
     const size_t received = http.getStreamPtr()->readBytes(payload.get(), expected);
     http.end();
-    if (received != static_cast<size_t>(expected) || !JS_IsBytecode(payload.get(), received)) {
+    if (received != static_cast<size_t>(expected) || !appStoreBytecodeCompatible(payload.get(), received)) {
         displayWarning("Incomplete or invalid App Store download", true);
         return;
     }

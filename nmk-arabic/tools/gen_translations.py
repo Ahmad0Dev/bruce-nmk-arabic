@@ -56,5 +56,5 @@ out.append(f'static const uint8_t AR_TR_BLOB[{len(blob)}] = {{')
 for i in range(0, len(blob), 32):
     out.append('    ' + ','.join(str(b) for b in blob[i:i + 32]) + ',')
 out.append('};')
-open(dst, 'w', encoding='utf8').write('\n'.join(out) + '\n')
+open(dst, 'w', encoding='utf8', newline='\n').write('\n'.join(out) + '\n')
 print(f'wrote {len(items)} entries, blob {len(blob)} bytes, table {len(items) * 8} bytes -> {os.path.relpath(dst)}')

@@ -37,6 +37,7 @@ private:
     HardwareSerial GPSserial = HardwareSerial(2);
     int gpsCoordCount = 0;
     bool rxPinReleased = false;
+    bool storageWriteFailed = false;
 
     /////////////////////////////////////////////////////////////////////////////////////
     // Setup
@@ -57,7 +58,7 @@ private:
     /////////////////////////////////////////////////////////////////////////////////////
     void set_position(void);
     void add_coord(void);
-    void add_initial_file_data(File file);
+    bool add_initial_file_data(File file);
     void add_final_file_data(void);
     void create_filename(void);
 };

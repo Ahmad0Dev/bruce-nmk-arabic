@@ -254,3 +254,24 @@ ber_json = json.dumps(ber_data, indent=2) + '\n'
 if ber_manifest.read_text(encoding='utf-8') != ber_json:
     ber_manifest.write_text(ber_json, encoding='utf-8')
 print('[NMK] UART hex formatter and embedded-only BER-TLV source filter verified')
+
+# The bundled Arduino sdkconfig defines INTERNAL before NimBLE sees the board's
+# supported EXTERNAL host allocator option. Give an explicit external selection
+# precedence, otherwise exp_nimble_mem.c silently uses internal/DMA-capable RAM.
+# This changes only NimBLE host pools, not controller buffers or the DMA guard.
+nimconfig = libdeps / 'NimBLE-Arduino' / 'src' / 'nimconfig.h'
+nimtext = nimconfig.read_text(encoding='utf-8')
+nimold = '''#ifndef CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL
+#define CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL 1
+#endif'''
+nimnew = '''// NMK: respect an explicit PSRAM host allocator over Arduino sdkconfig.
+#if defined(CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL) && CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_EXTERNAL
+#undef CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL
+#else
+#define CONFIG_BT_NIMBLE_MEM_ALLOC_MODE_INTERNAL 1
+#endif'''
+if nimnew not in nimtext:
+    if nimtext.count(nimold) != 1:
+        raise RuntimeError('NimBLE allocator configuration changed; review before building')
+    nimconfig.write_text(nimtext.replace(nimold, nimnew), encoding='utf-8')
+print('[NMK] NimBLE explicit host allocator precedence verified')

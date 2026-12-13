@@ -1424,5 +1424,8 @@
 "rf scanning is available with CC1101 only": "فحص RF متاح مع CC1101 فقط",
 "main devs": "المطوّرون الرئيسيون",
 "Clients found ": "الأجهزة الموجودة",
-"you just found": "لقد وجدت"
+"you just found": "لقد وجدت",
+"LoRa receive failed": "تعذر استقبال LoRa",
+"GPS save failed": "تعذر حفظ GPS",
+"Failed to stop BLE": "تعذر إيقاف البلوتوث"
 }

@@ -15,6 +15,7 @@
 #include <esp32-hal-psram.h>
 #include <esp_heap_caps.h>
 #include <esp_random.h>
+#include <freertos/semphr.h>
 #include <new>
 #include <globals.h>
 
@@ -30,6 +31,127 @@ AsyncWebServer *server = nullptr; // initialise webserver
 const char *host = "bruce";
 String uploadFolder = "";
 static bool mdnsRunning = false;
+static SemaphoreHandle_t webFileMutex = nullptr;
+
+// Serialize WebUI file mutations, including upload callbacks, so checking an
+// existing name and committing a staged save cannot race another WebUI write.
+class WebFileGuard {
+    bool locked = false;
+public:
+    WebFileGuard() { locked = webFileMutex && xSemaphoreTake(webFileMutex, portMAX_DELAY) == pdTRUE; }
+    ~WebFileGuard() { if (locked) xSemaphoreGive(webFileMutex); }
+    explicit operator bool() const { return locked; }
+};
+
+static bool validWebPath(const String &path, bool rootAllowed = false) {
+    if (!path.startsWith("/") || (!rootAllowed && path == "/") || path.indexOf('\\') >= 0) return false;
+    const String bounded = path + "/";
+    if (bounded.indexOf("/../") >= 0 || bounded.indexOf("/./") >= 0) return false;
+    for (size_t i = 0; i < path.length(); ++i) if (static_cast<uint8_t>(path[i]) < 0x20) return false;
+    return true;
+}
+
+static FS *webStorage(AsyncWebServerRequest *request, const String &drive) {
+    if (drive == "LittleFS" || drive.isEmpty()) return &LittleFS;
+    if (drive == "SD") {
+        if (sdcardMounted) return &SD;
+        request->send(503, "text/plain", "SD card is not mounted");
+    } else request->send(400, "text/plain", "Invalid storage device");
+    return nullptr;
+}
+static FS *webStorage(AsyncWebServerRequest *request) { return webStorage(request, request->arg("fs")); }
+
+// The caller holds WebFileGuard. Never open the original with FILE_WRITE.
+// A failed rollback leaves the previous bytes at the returned recovery path.
+static int saveWebFile(FS &fs, const String &path, const uint8_t *data, size_t size,
+                       bool createOnly, String &recoveryPath) {
+    recoveryPath = "";
+    const bool existed = fs.exists(path);
+    if (createOnly && existed) return 409;
+    if (existed) {
+        File current = fs.open(path, FILE_READ);
+        if (!current) return 507;
+        const bool directory = current.isDirectory();
+        current.close();
+        if (directory) return 409;
+    }
+    String temporary, previous;
+    for (unsigned i = 0; i < 8; ++i) {
+        temporary = path + ".web-" + String(esp_random(), HEX);
+        previous = temporary + ".previous";
+        if (!fs.exists(temporary) && !fs.exists(previous)) break;
+        temporary = "";
+    }
+    if (temporary.isEmpty()) return 503;
+    File output = fs.open(temporary, FILE_WRITE);
+    bool complete = static_cast<bool>(output);
+    if (complete) {
+        complete = size == 0 || output.write(data, size) == size;
+        output.flush();
+        complete = complete && output.size() == size;
+        output.close();
+    }
+    if (complete) {
+        File verify = fs.open(temporary, FILE_READ);
+        complete = verify && !verify.isDirectory() && verify.size() == size;
+        uint8_t buffer[512];
+        for (size_t offset = 0; complete && offset < size;) {
+            size_t count = size - offset;
+            if (count > sizeof(buffer)) count = sizeof(buffer);
+            complete = verify.read(buffer, count) == count && memcmp(buffer, data + offset, count) == 0;
+            offset += count;
+        }
+        verify.close();
+    }
+    if (!complete) { fs.remove(temporary); return 507; }
+    if (existed && !fs.rename(path, previous)) { fs.remove(temporary); return 507; }
+    if (!fs.rename(temporary, path)) {
+        if (existed && !fs.rename(previous, path)) recoveryPath = previous;
+        fs.remove(temporary);
+        return 507;
+    }
+    if (existed && !fs.remove(previous)) recoveryPath = previous;
+    return 200;
+}
+
+static bool listFilesJson(FS &fs, const String &folder, String &output, int &status) {
+    File root = fs.open(folder, FILE_READ);
+    if (!root) { status = fs.exists(folder) ? 500 : 404; return false; }
+    if (!root.isDirectory()) { root.close(); status = 400; return false; }
+    JsonDocument document;
+    JsonArray entries = document["files"].to<JsonArray>();
+    for (;;) {
+        bool isDirectory = false;
+        String path = root.getNextFileName(&isDirectory);
+        if (path.isEmpty()) break;
+        uint64_t size = 0;
+        if (!isDirectory) {
+            File file = fs.open(path, FILE_READ);
+            if (!file) { root.close(); status = 500; return false; }
+            size = file.size();
+            file.close();
+        }
+        JsonObject entry = entries.add<JsonObject>();
+        entry["name"] = path.substring(path.lastIndexOf('/') + 1);
+        entry["path"] = path;
+        entry["type"] = isDirectory ? "dir" : "file";
+        entry["size"] = size;
+        if (document.overflowed()) { root.close(); status = 503; return false; }
+    }
+    root.close();
+    const size_t bytes = measureJson(document);
+    if (!output.reserve(bytes + 1) || serializeJson(document, output) != bytes) { status = 503; return false; }
+    status = 200;
+    return true;
+}
+
+static TaskHandle_t webRebootTaskHandle = nullptr;
+static void webRebootTask(void *) {
+    ulTaskNotifyTake(pdTRUE, portMAX_DELAY);
+    vTaskDelay(pdMS_TO_TICKS(1750));
+    ESP.restart();
+    vTaskDelete(nullptr);
+}
 
 // Generate random token
 String generateToken(int length = 24) {
@@ -238,6 +360,8 @@ struct WebUploadState {
 void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
                   uint8_t *data, size_t len, bool final) {
     if (!checkUserWebAuth(request)) return;
+    WebFileGuard storageGuard;
+    if (!storageGuard) { request->send(503, "text/plain", "Storage is unavailable"); return; }
     if (index == 0 && !request->_tempObject) {
         // Freeze the destination per request. Browsing in another session must
         // not redirect an upload to another folder or storage device.
@@ -247,6 +371,7 @@ void handleUpload(AsyncWebServerRequest *request, String filename, size_t index,
         if (!state) return; // The completion handler reports allocation failure.
         request->_tempObject = state;
         request->onDisconnect([request]() {
+            WebFileGuard storageGuard;
             request->_tempFile.close();
             delete static_cast<WebUploadState *>(request->_tempObject);
             request->_tempObject = nullptr; // AsyncWebServer otherwise calls free().
@@ -440,6 +565,7 @@ static bool startMdnsResponder() {
 **  configure web server
 **********************************************************************/
 void configureWebServer() {
+    if (!webFileMutex) webFileMutex = xSemaphoreCreateMutex();
     mdnsRunning = startMdnsResponder();
     DefaultHeaders::Instance().addHeader("Access-Control-Allow-Origin", "*");
     server->onNotFound(notFound);
@@ -564,24 +690,24 @@ void configureWebServer() {
 
     // Rename file or folder
     server->on("/rename", HTTP_POST, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) {
-            if (request->hasArg("fileName") && request->hasArg("filePath")) {
-                String fs = request->arg("fs").c_str();
-                String fileName = request->arg("fileName").c_str();
-                String filePath = request->arg("filePath").c_str();
-                String filePath2 = filePath.substring(0, filePath.lastIndexOf('/') + 1) + fileName;
-                // Rename the file of folder
-                if (fs == "SD") {
-                    if (SD.rename(filePath, filePath2))
-                        request->send(200, "text/plain", filePath + " renamed to " + filePath2);
-                    else request->send(200, "text/plain", "Fail renaming file.");
-                } else {
-                    if (LittleFS.rename(filePath, filePath2))
-                        request->send(200, "text/plain", filePath + " renamed to " + filePath2);
-                    else request->send(200, "text/plain", "Fail renaming file.");
-                }
-            }
+        if (!checkUserWebAuth(request)) return;
+        if (!request->hasArg("fileName") || !request->hasArg("filePath")) {
+            request->send(400, "text/plain", "Name and path are required"); return;
         }
+        const String name = request->arg("fileName"), path = request->arg("filePath");
+        if (name.isEmpty() || name.indexOf('/') >= 0 || !validWebPath(path) || !validWebPath("/" + name)) {
+            request->send(400, "text/plain", "Invalid file name or path"); return;
+        }
+        FS *fs = webStorage(request);
+        if (!fs) return;
+        WebFileGuard storageGuard;
+        if (!storageGuard) { request->send(503, "text/plain", "Storage is unavailable"); return; }
+        String destination = path.substring(0, path.lastIndexOf('/') + 1) + name;
+        if (!fs->exists(path)) { request->send(404, "text/plain", "File not found"); return; }
+        if (destination == path) { request->send(200, "text/plain", "Name unchanged"); return; }
+        if (fs->exists(destination)) { request->send(409, "text/plain", "Destination already exists"); return; }
+        if (!fs->rename(path, destination)) { request->send(507, "text/plain", "Failed to rename file"); return; }
+        request->send(200, "text/plain", "File renamed");
     });
 
     // Route to send a generic command (Tasmota compatible API)
@@ -590,23 +716,32 @@ void configureWebServer() {
         if (!checkUserWebAuth(request)) { return; }
         if (request->hasArg("cmnd")) {
             String cmnd = request->arg("cmnd");
-            if (cmnd.startsWith("nav")) {
-                volatile bool *var = &SelPress;
-                if (cmnd.startsWith("nav sel")) var = &SelPress;
-                if (cmnd.startsWith("nav esc")) var = &EscPress;
-                if (cmnd.startsWith("nav up")) var = &UpPress;
-                if (cmnd.startsWith("nav down")) var = &DownPress;
-                if (cmnd.startsWith("nav next")) var = &NextPress;
-                if (cmnd.startsWith("nav prev")) var = &PrevPress;
+            if (cmnd.startsWith("nav ")) {
+                String navigation = cmnd.substring(4);
+                navigation.trim();
+                int separator = navigation.indexOf(' ');
+                String direction = separator < 0 ? navigation : navigation.substring(0, separator);
+                direction.toLowerCase();
+                volatile bool *var = nullptr;
+                if (direction == "sel" || direction == "select") var = &SelPress;
+                else if (direction == "esc") var = &EscPress;
+                else if (direction == "up") var = &UpPress;
+                else if (direction == "down") var = &DownPress;
+                else if (direction == "next") var = &NextPress;
+                else if (direction == "prev") var = &PrevPress;
+                else if (direction == "nextpage") var = &NextPagePress;
+                else if (direction == "prevpage") var = &PrevPagePress;
+                if (!var) { request->send(400, "text/plain", "Invalid navigation direction"); return; }
+                int duration = separator < 0 ? 10 : navigation.substring(separator + 1).toInt();
+                if (duration < 1 || duration > 2000) { request->send(400, "text/plain", "Invalid press duration"); return; }
                 request->send(200, "text/plain", "command " + cmnd + " success");
-                int time;
-                if (cmnd.endsWith("0")) time = cmnd.substring(cmnd.lastIndexOf(' ')).toInt();
-                else time = 10;
-                auto tmp = millis() + time;
-                while (tmp > millis()) {
+                const unsigned long started = millis();
+                while (millis() - started < static_cast<unsigned long>(duration)) {
+                    inputLock();
                     AnyKeyPress = true;
                     SerialCmdPress = true;
                     *var = true;
+                    inputUnlock();
                     if (!LongPress) vTaskDelay(pdMS_TO_TICKS(190));
                     else vTaskDelay(pdMS_TO_TICKS(50));
                 }
@@ -624,142 +759,97 @@ void configureWebServer() {
 
     // Reboot device
     server->on("/reboot", HTTP_GET, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) { ESP.restart(); }
+        if (!checkUserWebAuth(request)) return;
+        if (!webRebootTaskHandle && xTaskCreate(webRebootTask, "web-reboot", 2048, nullptr, 1,
+                                               &webRebootTaskHandle) != pdPASS) {
+            request->send(503, "text/plain", "Unable to schedule restart");
+            return;
+        }
+        request->send(202, "text/plain", "Restart scheduled");
+        xTaskNotifyGive(webRebootTaskHandle);
     });
 
     // List files
     server->on("/listfiles", HTTP_GET, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) {
-            String folder = "/";
-            if (request->hasArg("folder")) { folder = request->arg("folder"); }
-            if (strcmp(request->arg("fs").c_str(), "SD") == 0) {
-                request->send(200, "text/plain", listFiles(SD, folder));
-            } else {
-                request->send(200, "text/plain", listFiles(LittleFS, folder));
-            }
+        if (!checkUserWebAuth(request)) return;
+        String folder = request->hasArg("folder") ? request->arg("folder") : "/";
+        if (!validWebPath(folder, true)) { request->send(400, "text/plain", "Invalid folder path"); return; }
+        FS *fs = webStorage(request);
+        if (!fs) return;
+        WebFileGuard storageGuard;
+        if (!storageGuard) { request->send(503, "text/plain", "Storage is unavailable"); return; }
+        if (request->arg("format") == "json") {
+            String response;
+            int status;
+            if (listFilesJson(*fs, folder, response, status)) request->send(200, "application/json; charset=utf-8", response);
+            else request->send(status, "text/plain", "Unable to list folder");
+        } else {
+            File directory = fs->open(folder, FILE_READ);
+            if (!directory || !directory.isDirectory()) { directory.close(); request->send(404, "text/plain", "Folder not found"); return; }
+            directory.close();
+            request->send(200, "text/plain", listFiles(*fs, folder));
         }
     });
 
     // Download, create folder and delete
     server->on("/file", HTTP_GET, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) {
-            if (request->hasArg("name") && request->hasArg("action")) {
-                String fileName = request->arg("name").c_str();
-                String fileAction = request->arg("action").c_str();
-                String fileSys = request->arg("fs").c_str();
-                bool useSD = false;
-                if (fileSys == "SD") useSD = true;
-
-                FS *fs;
-                if (useSD) {
-                    fs = &SD;
-                } else fs = &LittleFS;
-
-                log_i("filename: %s\n", fileName.c_str());
-                log_i("fileAction: %s\n", fileAction.c_str());
-
-                if (!fs->exists(fileName)) {
-                    if (strcmp(fileAction.c_str(), "create") == 0) {
-                        if (fs->mkdir(fileName)) {
-                            request->send(200, "text/plain", "Created new folder: " + String(fileName));
-                        } else {
-                            request->send(200, "text/plain", "FAIL creating folder: " + String(fileName));
-                        }
-                    } else if (strcmp(fileAction.c_str(), "createfile") == 0) {
-                        File newFile = fs->open(fileName, FILE_WRITE, true);
-                        if (newFile) {
-                            newFile.close();
-                            request->send(200, "text/plain", "Created new file: " + String(fileName));
-                        } else {
-                            request->send(200, "text/plain", "FAIL creating file: " + String(fileName));
-                        }
-                    } else request->send(400, "text/plain", "ERROR: file does not exist");
-
-                } else {
-                    if (strcmp(fileAction.c_str(), "download") == 0) {
-                        request->send(*fs, fileName, "application/octet-stream", true);
-                    } else if (strcmp(fileAction.c_str(), "image") == 0) {
-                        String extension = fileName.substring(fileName.lastIndexOf('.') + 1);
-                        // https://www.iana.org/assignments/media-types/media-types.xhtml#image
-                        if (extension == "jpg") extension = "jpeg"; // www.rfc-editor.org/rfc/rfc2046.html
-                        request->send(*fs, fileName, "image/" + extension);
-                    } else if (strcmp(fileAction.c_str(), "delete") == 0) {
-                        if (deleteFromSd(*fs, fileName)) {
-                            request->send(200, "text/plain", "Deleted : " + String(fileName));
-                        } else {
-                            request->send(200, "text/plain", "FAIL deleting: " + String(fileName));
-                        }
-                    } else if (strcmp(fileAction.c_str(), "create") == 0) {
-                        if (fs->mkdir(fileName)) {
-                            request->send(200, "text/plain", "Created new folder: " + String(fileName));
-                        } else {
-                            request->send(200, "text/plain", "FAIL creating folder: " + String(fileName));
-                        }
-                    } else if (strcmp(fileAction.c_str(), "createfile") == 0) {
-                        File newFile = fs->open(fileName, FILE_WRITE, true);
-                        if (newFile) {
-                            newFile.close();
-                            request->send(200, "text/plain", "Created new file: " + String(fileName));
-                        } else {
-                            request->send(200, "text/plain", "FAIL creating file: " + String(fileName));
-                        }
-
-                    } else if (strcmp(fileAction.c_str(), "edit") == 0) {
-                        File editFile = fs->open(fileName, FILE_READ);
-                        if (editFile) {
-                            String fileContent = editFile.readString();
-                            request->send(200, "text/plain", fileContent);
-                            editFile.close();
-                        } else {
-                            request->send(500, "text/plain", "Failed to open file for reading");
-                        }
-
-                    } else {
-                        request->send(400, "text/plain", "ERROR: invalid action param supplied");
-                    }
-                }
-            } else {
-                request->send(400, "text/plain", "ERROR: name and action params required");
-            }
+        if (!checkUserWebAuth(request)) return;
+        if (!request->hasArg("name") || !request->hasArg("action")) {
+            request->send(400, "text/plain", "Name and action are required"); return;
         }
+        const String path = request->arg("name"), action = request->arg("action");
+        if (!validWebPath(path)) { request->send(400, "text/plain", "Invalid file path"); return; }
+        FS *fs = webStorage(request);
+        if (!fs) return;
+        WebFileGuard storageGuard;
+        if (!storageGuard) { request->send(503, "text/plain", "Storage is unavailable"); return; }
+        if (action == "createfile") {
+            String recovery;
+            int status = saveWebFile(*fs, path, nullptr, 0, true, recovery);
+            request->send(status, "text/plain", status == 200 ? "File created" : status == 409 ? "File already exists" : "Failed to create file");
+        } else if (action == "create") {
+            if (fs->exists(path)) { request->send(409, "text/plain", "Folder already exists"); return; }
+            const bool created = fs->mkdir(path);
+            request->send(created ? 200 : 507, "text/plain", created ? "Folder created" : "Failed to create folder");
+        } else if (!fs->exists(path)) {
+            request->send(404, "text/plain", "File not found");
+        } else if (action == "download") {
+            request->send(*fs, path, "application/octet-stream", true);
+        } else if (action == "image") {
+            String extension = path.substring(path.lastIndexOf('.') + 1);
+            if (extension == "jpg") extension = "jpeg";
+            request->send(*fs, path, "image/" + extension);
+        } else if (action == "delete") {
+            const bool removed = deleteFromSd(*fs, path);
+            request->send(removed ? 200 : 507, "text/plain", removed ? "File deleted" : "Failed to delete file");
+        } else if (action == "edit") {
+            File file = fs->open(path, FILE_READ);
+            if (!file || file.isDirectory()) { file.close(); request->send(500, "text/plain", "Failed to read file"); return; }
+            String content = file.readString();
+            const bool complete = content.length() == file.size();
+            file.close();
+            request->send(complete ? 200 : 500, "text/plain", complete ? content : String("Failed to read complete file"));
+        } else request->send(400, "text/plain", "Invalid action");
     });
 
     // Edit file
     server->on("/edit", HTTP_POST, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) {
-            if (request->hasArg("name") && request->hasArg("content") && request->hasArg("fs")) {
-                String fileName = request->arg("name");
-                String fileContent = request->arg("content");
-                bool useSD = false;
-
-                if (strcmp(request->arg("fs").c_str(), "SD") == 0) { useSD = true; }
-
-                fs::FS *fs = useSD ? (fs::FS *)&SD : (fs::FS *)&LittleFS;
-                String fsType = useSD ? "SD" : "LittleFS";
-
-                if (useSD) {              // LittleFS is already mounted
-                    if (!setupSdCard()) { // only tries to mount SD if editting on SD
-                        request->send(500, "text/plain", "Failed to initialize file system: " + fsType);
-                        return;
-                    }
-                }
-
-                File editFile = fs->open(fileName, FILE_WRITE);
-                if (editFile) {
-                    if (editFile.write((const uint8_t *)fileContent.c_str(), fileContent.length())) {
-                        request->send(200, "text/plain", "File edited: " + fileName);
-                    } else {
-                        request->send(500, "text/plain", "Failed to write to file: " + fileName);
-                    }
-                    editFile.close();
-                } else {
-                    request->send(500, "text/plain", "Failed to open file for writing: " + fileName);
-                }
-
-            } else {
-                request->send(400, "text/plain", "ERROR: name, content, and fs parameters required");
-            }
+        if (!checkUserWebAuth(request)) return;
+        if (!request->hasParam("name", true) || !request->hasParam("content", true) || !request->hasParam("fs", true)) {
+            request->send(400, "text/plain", "Name, content and storage are required in the request body"); return;
         }
+        const String path = request->getParam("name", true)->value();
+        const String content = request->getParam("content", true)->value();
+        if (!validWebPath(path)) { request->send(400, "text/plain", "Invalid file path"); return; }
+        FS *fs = webStorage(request, request->getParam("fs", true)->value());
+        if (!fs) return;
+        WebFileGuard storageGuard;
+        if (!storageGuard) { request->send(503, "text/plain", "Storage is unavailable"); return; }
+        String recovery;
+        const int status = saveWebFile(*fs, path, reinterpret_cast<const uint8_t *>(content.c_str()), content.length(), false, recovery);
+        String response = status == 200 ? "File saved" : "Failed to save complete file";
+        if (!recovery.isEmpty()) response += "\nPrevious file preserved at: " + recovery;
+        request->send(status, "text/plain; charset=utf-8", response);
     });
 
     // File upload
@@ -768,6 +858,7 @@ void configureWebServer() {
         HTTP_POST,
         [](AsyncWebServerRequest *request) {
             if (!checkUserWebAuth(request)) return;
+            WebFileGuard storageGuard;
             auto *state = static_cast<WebUploadState *>(request->_tempObject);
             int status = state ? state->status : 503;
             if (status == 200 && !state->committed) status = 400;
@@ -783,18 +874,30 @@ void configureWebServer() {
         handleUpload
     );
 
-    // Wi-Fi configuration
+    // Credential changes are body-only POST operations. GET is read-safe.
     server->on("/wifi", HTTP_GET, [](AsyncWebServerRequest *request) {
-        if (checkUserWebAuth(request)) {
-            if (request->hasArg("usr") && request->hasArg("pwd")) {
-                const char *usr = request->arg("usr").c_str();
-                const char *pwd = request->arg("pwd").c_str();
-                bruceConfig.setWebUICreds(usr, pwd);
-                request->send(
-                    200, "text/plain", "User: " + String(usr) + " configured with password: " + String(pwd)
-                );
-            }
+        if (checkUserWebAuth(request)) request->send(405, "text/plain", "Use POST to change credentials");
+    });
+    server->on("/wifi", HTTP_POST, [](AsyncWebServerRequest *request) {
+        if (!checkUserWebAuth(request)) return;
+        if (!request->hasParam("usr", true) || !request->hasParam("pwd", true)) {
+            request->send(400, "text/plain", "Username and password are required in the request body"); return;
         }
+        String user = request->getParam("usr", true)->value();
+        const String password = request->getParam("pwd", true)->value();
+        user.trim();
+        bool valid = !user.isEmpty() && user.length() <= 64 && !password.isEmpty() && password.length() <= 128;
+        for (size_t i = 0; valid && i < user.length(); ++i) valid = static_cast<uint8_t>(user[i]) >= 0x20 && user[i] != 0x7f;
+        for (size_t i = 0; valid && i < password.length(); ++i) valid = static_cast<uint8_t>(password[i]) >= 0x20 && password[i] != 0x7f;
+        if (!valid) { request->send(400, "text/plain", "Invalid username or password"); return; }
+        const auto previous = bruceConfig.webUI;
+        bruceConfig.webUI.user = user;
+        bruceConfig.webUI.pwd = password;
+        if (!bruceConfig.saveFile()) {
+            bruceConfig.webUI = previous;
+            request->send(507, "text/plain", "Failed to save credentials"); return;
+        }
+        request->send(200, "text/plain", "Credentials updated");
     });
     server->begin();
     Serial.println("Webserver started");

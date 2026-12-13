@@ -652,11 +652,13 @@
           <input
             type="text"
             id="cred-username"
+            maxlength="64"
+            autocomplete="username"
             class="oinput-text-submit"
             style="margin-bottom: 10px"
           />
           <label for="cred-password" class="oinput-label">كلمة المرور</label>
-          <input type="text" id="cred-password" class="oinput-text-submit" />
+          <input type="password" autocomplete="new-password" maxlength="128" id="cred-password" class="oinput-text-submit" />
         </div>
         <div class="dialog-footer">
           <button class="btn-action btn-default act-save-credential">

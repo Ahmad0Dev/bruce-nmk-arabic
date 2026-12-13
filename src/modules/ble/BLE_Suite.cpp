@@ -300,13 +300,20 @@ bool BLEStateManager::initBLE(const String &name, int powerLevel) {
         }
     }
 
-    if (!radioHasMemForBle()) {
+    if (!NimBLEDevice::isInitialized() && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         return false;
     }
 
     std::string nameStr = name.c_str();
-    NimBLEDevice::init(nameStr);
+    if (!NimBLEDevice::init(nameStr)) {
+        bleInitialized = false;
+        // init can fail after allocating the SDK controller but before starting
+        // the host. The shared stop path also releases that partial state.
+        stopBLEStack();
+        displayError("Failed to init BLE", true);
+        return false;
+    }
     NimBLEDevice::setPower((esp_power_level_t)powerLevel);
 
     currentDeviceName = name;
@@ -315,9 +322,16 @@ bool BLEStateManager::initBLE(const String &name, int powerLevel) {
 }
 
 void BLEStateManager::deinitBLE(bool immediate) {
-    if (!bleInitialized) return;
+    if (!bleInitialized && activeClients.empty()) return;
     if (immediate) cleanupAllClients();
+    if (!NimBLEDevice::deinit(false)) {
+        Serial.println("[BLE] Host stop failed; objects retained for retry");
+        return;
+    }
     NimBLEDevice::deinit(true);
+    // The library deletes its clients even for non-immediate shutdown. Drop
+    // the manager's non-owning references before any later cleanup can use them.
+    activeClients.clear();
     bleInitialized = false;
     currentDeviceName = "";
     g_pBLEScan = nullptr;
