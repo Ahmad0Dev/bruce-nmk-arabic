@@ -105,7 +105,7 @@ void stopBLEStack() {
 #endif
             if (BLEDevice::getScan() != nullptr || BLEDevice::getAdvertising() != nullptr ||
                 BLEDevice::getServer() != nullptr || BLEConnected) {
-            BLEDevice::deinit();
+            BLEDevice::deinit(true);
         }
     }
 
@@ -190,8 +190,22 @@ void ble_scan() {
         bleWasActiveBefore || BLEStateManager::isBLEActive() || BLEStateManager::getActiveClientCount() > 0;
 #endif
 
+    auto stopScan = [bleWasActiveBefore]() {
+        if (pBLEScan) { pBLEScan->stop(); }
+
+        if (!bleWasActiveBefore) {
+#if !defined(LITE_VERSION)
+            if (!BLEStateManager::isBLEActive()) { stopBLEStack(); }
+#else
+            stopBLEStack();
+#endif
+        }
+    };
+
     if (!ble_scan_setup() || pBLEScan == nullptr) {
+        stopScan();
         displayError("Failed to init BLE scan");
+        std::vector<Option>().swap(options);
         return;
     }
 
@@ -228,29 +242,25 @@ void ble_scan() {
 
         if (options.size() >= MAX_DISPLAY_DEVICES) { options.emplace_back("... and more devices", nullptr); }
     } catch (...) {
+        stopScan();
+        if (pBLEScan) { pBLEScan->clearResults(); }
         displayError("BLE scan error");
-        pBLEScan->clearResults();
+        std::vector<Option>().swap(options);
         return;
     }
 
-    if (pBLEScan) { pBLEScan->stop(); }
-
-    if (!bleWasActiveBefore) {
-#if !defined(LITE_VERSION)
-        if (!BLEStateManager::isBLEActive()) { stopBLEStack(); }
-#else
-        stopBLEStack();
-#endif
-    }
+    stopScan();
 
     if (!options.empty()) {
         addOptionToMainMenu();
         loopOptions(options);
-        options.clear();
     } else {
         displayError("No devices found");
         delay(1000);
     }
+
+    // Release the scan menu's enlarged capacity after its callbacks are no longer in use.
+    std::vector<Option>().swap(options);
 }
 
 bool initBLEServer() {
