@@ -52,11 +52,80 @@ static DeviceEncoder encoderCfg() {
 #include "modules/rf/rf_utils.h"
 #include <Adafruit_PN532.h>
 
+#if defined(GAUGE_BQ27220) && defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+#include "core/radio_mem.h"
+#include <esp_bt.h>
+
+// Prime the SDK's retained PHY/BTBB locks and interrupt descriptors before the
+// display, storage and menus can place them inside the final large DMA block.
+// This controller-only cycle never starts a host, scanning or advertising.
+static bool primeBleControllerMemory() {
+    static bool attempted = false;
+    static bool ready = false;
+    if (attempted) return ready;
+    attempted = true;
+
+    const int beforeStatus = static_cast<int>(esp_bt_controller_get_status());
+    const unsigned long beforeDma = radioLargestDmaBlock();
+    const unsigned long beforeFree = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    char line[256];
+    auto writeLine = [&line](int length) {
+        if (length <= 0) return;
+        const size_t count = static_cast<size_t>(length);
+        Serial.write(reinterpret_cast<const uint8_t *>(line), count < sizeof(line) ? count : sizeof(line) - 1);
+    };
+    writeLine(snprintf(
+        line, sizeof(line), "[BLE-PRIME] begin ctl=%d dma=%lu free_dma=%lu\n",
+        beforeStatus, beforeDma, beforeFree
+    ));
+
+    bool didInit = false;
+    int initRc = -1, enableRc = -1, disableRc = -1, deinitRc = -1;
+    if (beforeStatus == ESP_BT_CONTROLLER_STATUS_IDLE && beforeDma >= RADIO_BLE_MIN_DMA_BLOCK) {
+        esp_bt_controller_config_t cfg = BT_CONTROLLER_INIT_CONFIG_DEFAULT();
+        // Match this build's NimBLE controller: 3 connections + broadcaster + observer.
+        cfg.ble_max_act = 5;
+        didInit = true;
+        initRc = esp_bt_controller_init(&cfg);
+        if (initRc == ESP_OK && esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) {
+            enableRc = esp_bt_controller_enable(ESP_BT_MODE_BLE);
+        }
+
+        // An unsuccessful SDK call can still leave a partially initialized
+        // controller. Clean only states created by our own initialization attempt.
+        if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_ENABLED) {
+            disableRc = esp_bt_controller_disable();
+        }
+        if (esp_bt_controller_get_status() == ESP_BT_CONTROLLER_STATUS_INITED) {
+            deinitRc = esp_bt_controller_deinit();
+        }
+        // Give the idle tasks a bounded opportunity to reclaim deleted task stacks.
+        delay(20);
+    }
+
+    const int afterStatus = static_cast<int>(esp_bt_controller_get_status());
+    const unsigned long afterDma = radioLargestDmaBlock();
+    const unsigned long afterFree = heap_caps_get_free_size(MALLOC_CAP_DMA);
+    ready = didInit && initRc == ESP_OK && enableRc == ESP_OK && disableRc == ESP_OK && deinitRc == ESP_OK &&
+            afterStatus == ESP_BT_CONTROLLER_STATUS_IDLE && afterDma >= RADIO_BLE_MIN_DMA_BLOCK;
+    writeLine(snprintf(
+        line, sizeof(line),
+        "[BLE-PRIME] end ok=%d did_init=%d ctl=%d dma=%lu free_dma=%lu init=%d enable=%d disable=%d deinit=%d\n",
+        ready, didInit, afterStatus, afterDma, afterFree, initRc, enableRc, disableRc, deinitRc
+    ));
+    return ready;
+}
+#endif
+
+
 /***************************************************************************************
 ** Function name: _setup_gpio()
 ** Description:   initial setup for the device
 ***************************************************************************************/
 void _setup_gpio() {
+#if defined(GAUGE_BQ27220) && defined(CONFIG_IDF_TARGET_ESP32S3) && CONFIG_IDF_TARGET_ESP32S3
+    (void)primeBleControllerMemory();
+#endif
 #ifdef GAUGE_BQ27220
     // lilygo-t-embed-cc1101 env (real discriminator: T_EMBED_1101/T_EMBED are never actually
     // defined by any -D flag in this codebase -- pre-existing dead macros, not touched here --
