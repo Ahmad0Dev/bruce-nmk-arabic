@@ -36,6 +36,11 @@ struct Opt_Coord {
     uint16_t pixelWidth = 0;
     uint16_t fgcolor = bruceConfig.priColor;
     uint16_t bgcolor = bruceConfig.bgColor;
+    // Keep the Arabic marquee's text and timing within this menu/row lifetime.
+    String arabicScrollText;
+    uint32_t arabicScrollStarted = 0;
+    uint32_t arabicScrollLastDraw = 0;
+    int arabicScrollPreviousY = -1;
 };
 void displayScrollingText(const String &text, Opt_Coord &coord, bool highlight = false);
 

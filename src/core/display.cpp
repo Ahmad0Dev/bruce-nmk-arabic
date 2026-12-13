@@ -244,9 +244,9 @@ bool __attribute__((weak)) isCharging() { return hal_gauge_is_charging(); }
 void displayScrollingText(const String &text, Opt_Coord &coord, bool highlight) {
     String translated = arTr(text);
     if (arIsArabic(translated)) {
-        static String previous;
-        static uint32_t started = 0, lastDraw = 0;
-        static int previousY = -1;
+        String &previous = coord.arabicScrollText;
+        uint32_t &started = coord.arabicScrollStarted, &lastDraw = coord.arabicScrollLastDraw;
+        int &previousY = coord.arabicScrollPreviousY;
         const uint32_t now = millis();
         if (translated != previous || previousY != coord.y) {
             previous = translated;
