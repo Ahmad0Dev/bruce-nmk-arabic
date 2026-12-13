@@ -17,6 +17,8 @@
 #include <esp_random.h>
 #include <freertos/semphr.h>
 #include <new>
+#include <memory>
+#include <algorithm>
 #include <globals.h>
 
 File uploadFile;
@@ -168,10 +170,12 @@ String generateToken(int length = 24) {
 void stopWebUi() {
     tft.setLogging(false);
     isWebUIActive = false;
-    server->end();
-    server->~AsyncWebServer();
-    free(server);
-    server = nullptr;
+    if (server) {
+        server->end();
+        server->~AsyncWebServer();
+        free(server);
+        server = nullptr;
+    }
     if (mdnsRunning) {
         MDNS.end();
         mdnsRunning = false;
@@ -448,36 +452,22 @@ void drawWebUiScreen(bool mode_ap) {
     if (!mode_ap) txt = WiFi.localIP().toString();
     else txt = WiFi.softAPIP().toString();
 
-    int padX = 14;
-    int currentY = 55;
-
+    const int padX = 10;
+    int currentY = 45;
+    const int rowHeight = 19;
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.setTextSize(FP);
-
-    if (mode_ap) {
-        tft.setCursor(padX, currentY);
-        tft.print("Net: BruceNet/brucenet");
-        currentY += LH * FP + 6;
-    }
-
-    tft.setCursor(padX, currentY);
-    if (mdnsRunning) tft.print("Url: http://bruce.local");
-    currentY += LH * FP + 6;
-
-    tft.setCursor(padX, currentY);
-    tft.print("IP:  " + txt);
-    currentY += LH * FP + 6;
-
-    tft.setCursor(padX, currentY);
-    tft.print("Usr: " + String(bruceConfig.webUI.user));
-    currentY += LH * FP + 6;
-
-    tft.setCursor(padX, currentY);
-    tft.print("Pwd: " + String(bruceConfig.webUI.pwd));
-
+    auto row = [&](const String &text) {
+        drawUiString(text, padX, currentY, tftWidth - 2 * padX, 2);
+        currentY += rowHeight;
+    };
+    if (mode_ap) row(arFormat("Net: %s", "BruceNet/brucenet"));
+    if (mdnsRunning) row(arFormat("Url: %s", "http://bruce.local"));
+    row(arFormat("IP: %s", txt.c_str()));
+    row(arFormat("Usr: %s", bruceConfig.webUI.user.c_str()));
+    row(arFormat("Pwd: %s", bruceConfig.webUI.pwd.c_str()));
     tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-    tft.setTextSize(FP);
-    tft.drawCentreString("press Esc to stop", tftWidth / 2, tftHeight - 2 * LH * FP - 5, 1);
+    drawUiString("press Esc to stop", padX, tftHeight - AR_LINE_H - 5, tftWidth - 2 * padX, 1);
 
 #if defined(HAS_TOUCH)
     TouchFooter();
@@ -664,27 +654,32 @@ void configureWebServer() {
     // Get Screen
     server->on("/getscreen", HTTP_GET, [](AsyncWebServerRequest *request) {
         if (checkUserWebAuth(request)) {
-            static uint8_t *screenBinBuffer = nullptr;
-            static size_t screenBinBufferSize = 0;
-
+            const size_t screenBinBufferSize = MAX_LOG_ENTRIES * MAX_LOG_SIZE;
+            uint8_t *allocated = psramFound() ? static_cast<uint8_t *>(ps_malloc(screenBinBufferSize)) : nullptr;
+            if (!allocated) allocated = static_cast<uint8_t *>(malloc(screenBinBufferSize));
+            std::shared_ptr<uint8_t> screenBinBuffer(allocated, free);
             if (!screenBinBuffer) {
-                size_t desiredSize = MAX_LOG_ENTRIES * MAX_LOG_SIZE;
-                if (psramFound()) screenBinBuffer = static_cast<uint8_t *>(ps_malloc(desiredSize));
-                if (!screenBinBuffer) screenBinBuffer = static_cast<uint8_t *>(malloc(desiredSize));
-                if (!screenBinBuffer) {
-                    request->send(503, "text/plain", "Insufficient memory for screen buffer");
-                    return;
-                }
-                screenBinBufferSize = desiredSize;
+                request->send(503, "text/plain", "Insufficient memory for screen buffer");
+                return;
             }
 
             size_t binSize = 0;
-            tft.getBinLog(screenBinBuffer, binSize);
+            tft.getBinLog(screenBinBuffer.get(), binSize);
             if (binSize > screenBinBufferSize) {
                 request->send(500, "text/plain", "Screen buffer overflow");
                 return;
             }
-            request->send(200, "application/octet-stream", (const uint8_t *)screenBinBuffer, binSize);
+            // The response owns the snapshot until completion or disconnect.
+            // No persistent buffer is retained after the request ends.
+            auto *response = request->beginResponse("application/octet-stream", binSize,
+                [screenBinBuffer, binSize](uint8_t *buffer, size_t maximum, size_t index) -> size_t {
+                    if (index >= binSize) return 0;
+                    const size_t count = std::min(maximum, binSize - index);
+                    memcpy(buffer, screenBinBuffer.get() + index, count);
+                    return count;
+                });
+            if (!response) { request->send(503, "text/plain", "Insufficient memory for screen response"); return; }
+            request->send(response);
         }
     });
 
@@ -928,6 +923,11 @@ void startWebUi(bool mode_ap) {
         Serial.println("Configuring Webserver ...");
         if (psramFound()) server = (AsyncWebServer *)ps_malloc(sizeof(AsyncWebServer));
         else server = (AsyncWebServer *)malloc(sizeof(AsyncWebServer));
+        if (!server) {
+            if (!keepWifiConnected) wifiDisconnect();
+            displayError("Not enough memory", true);
+            return;
+        }
 
         new (server) AsyncWebServer(default_webserverporthttp);
 

@@ -34,8 +34,8 @@ void initUi() {
     display_h = tftHeight;
     canvas_h = display_h * .8;
     canvas_center_x = display_w / 2;
-    canvas_top_h = display_h * .1;
-    canvas_bot_h = display_h * .9;
+    canvas_top_h = 42;
+    canvas_bot_h = display_h - 22;
     canvas_peers_menu_h = display_h * .8;
     canvas_peers_menu_w = display_w * .8;
 }
@@ -59,34 +59,21 @@ String getRssiBars(signed int rssi) {
 }
 
 void drawTime() {
-    tft.drawPixel(0, 0, 0);
-    tft.fillRect(80, 0, display_w, canvas_top_h - 3, bruceConfig.bgColor);
-    tft.setTextDatum(TR_DATUM);
-    unsigned long ellapsed = millis() / 1000;
-    int8_t h = ellapsed / 3600;
-    int sr = ellapsed % 3600;
-    int8_t m = sr / 60;
-    int8_t s = sr % 60;
-    char right_str[50] = "UPS 0%  UP 00:00:00";
-    sprintf(right_str, "UPS %i%% UP %02d:%02d:%02d", getBattery(), h, m, s);
-    tft.drawString(right_str, display_w, 3);
+    unsigned long elapsed = millis() / 1000;
+    tft.setTextSize(FP);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    tft.fillRect(0, 22, display_w, 19, bruceConfig.bgColor);
+    drawUiString(arFormat("Battery %d%% | Up %02lu:%02lu:%02lu", getBattery(), elapsed / 3600,
+                          (elapsed / 60) % 60, elapsed % 60), 3, 22, display_w - 6, 1);
 }
 
 void drawFooterData(uint8_t friends_run, uint8_t friends_tot, const String &last_friend_name, signed int rssi) {
-    tft.drawPixel(0, 0, 0);
-    tft.fillRect(0, canvas_bot_h + 1, display_w - 50, canvas_bot_h + 10, bruceConfig.bgColor);
+    tft.fillRect(0, canvas_bot_h, display_w, 22, bruceConfig.bgColor);
     tft.setTextSize(FP);
-    tft.setTextColor(bruceConfig.priColor);
-    tft.setTextDatum(TL_DATUM);
-
-    String rssi_bars = getRssiBars(rssi);
-    String stats = "FRND 0 (0)";
-    if (friends_run > 0) {
-        stats = "FRND " + String(friends_run) + " (" + String(friends_tot) + ")" + " [" +
-                last_friend_name.substring(0, 13) + "] " + rssi_bars;
-    }
-
-    tft.drawString(stats, 0, canvas_bot_h + 5);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    String stats = arFormat("Friends: %u (%u)", (unsigned)friends_run, (unsigned)friends_tot);
+    if (friends_run > 0) stats += " [" + last_friend_name + "] " + getRssiBars(rssi);
+    drawUiString(stats, 3, canvas_bot_h + 2, display_w - 6, 2);
 }
 
 void updateUi(bool show_toolbars) {
@@ -116,16 +103,10 @@ void updateUi(bool show_toolbars) {
 }
 
 void drawTopCanvas() {
-    // prepare canvas
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.setTextDatum(TL_DATUM);
-    char buffer[32];
-    sprintf(buffer, "CH %02d, HS %d", ch, num_HS);
-    // draw screen
-    tft.drawPixel(0, 0, 0);
     tft.fillRect(0, 0, display_w, canvas_top_h, bruceConfig.bgColor);
-    tft.drawString(buffer, 0, 3);
+    drawUiString(arFormat("Channel %02d | Handshakes %d", ch, num_HS), 3, 2, display_w - 6, 1);
     tft.drawLine(0, canvas_top_h - 1, display_w, canvas_top_h - 1, bruceConfig.priColor);
 }
 
@@ -137,7 +118,7 @@ void drawBottomCanvas() {
     // draw screen
     tft.drawPixel(0, 0, 0);
     tft.fillRect(0, canvas_bot_h, display_w, canvas_bot_h + 10, bruceConfig.bgColor);
-    tft.drawString("NOT AI", display_w, canvas_bot_h + 5);
+    drawUiString("NOT AI", 3, canvas_bot_h + 2, display_w - 6, 0);
     tft.drawLine(0, canvas_bot_h, display_w, canvas_bot_h, bruceConfig.priColor);
 }
 
@@ -152,13 +133,13 @@ void drawMood(const String &face, const String &phrase, bool broken) {
     tft.setTextDatum(MC_DATUM);
     // draw screen
     tft.drawPixel(0, 0, 0);
-    tft.fillRect(0, canvas_top_h + 10, display_w, canvas_bot_h - 40, bruceConfig.bgColor);
-    tft.drawCentreString(face, canvas_center_x, canvas_h / 3, SMOOTH_FONT);
+    tft.fillRect(0, canvas_top_h + 1, display_w, canvas_bot_h - canvas_top_h - 1, bruceConfig.bgColor);
+    tft.drawCentreString(face, canvas_center_x, canvas_top_h + 6, SMOOTH_FONT);
     // prepare canvas
     tft.setTextDatum(BC_DATUM);
     tft.setTextSize(FP);
     // draw screen
     tft.drawPixel(0, 0, 0);
-    tft.drawCentreString(phrase, canvas_center_x, canvas_h - 30, SMOOTH_FONT);
+    drawUiString(phrase, 3, canvas_bot_h - 30, display_w - 6, 1);
 }
 #endif

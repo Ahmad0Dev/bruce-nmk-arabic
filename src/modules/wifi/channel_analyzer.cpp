@@ -83,7 +83,7 @@ void channel_analyzer_setup() {
 
     ca_start_wifi();
     view.commit(load, CA_CHANNELS[0]);
-    view.status("CH" + String(CA_CHANNELS[0]) + " scanning...");
+    view.status(arFormat("CH%u scanning...", (unsigned)CA_CHANNELS[0]));
 
     for (;;) {
         if (returnToMenu) break;
@@ -132,8 +132,7 @@ void channel_analyzer_setup() {
 
         view.commit(load, ch);
         view.status(
-            "CH" + String(ch) + " " + String(load[ch]) + "% PK" + String(peak[ch]) + "% " +
-            String(rssi[ch]) + "dBm " + String(dwell) + "ms"
+            arFormat("CH%u %u%% PK%u%% %ddBm %ums", (unsigned)ch, (unsigned)load[ch], (unsigned)peak[ch], (int)rssi[ch], (unsigned)dwell)
         );
 
         idx = (idx + 1) % CA_NCH;

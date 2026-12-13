@@ -242,6 +242,7 @@ bool copyToFs(FS from, FS to, String path, bool draw) {
     // heap-allocated (not stack) to keep this buffer off the task stack; freed before
     // every return below
     uint8_t *buff = (uint8_t *)malloc(bufSize);
+    if (!buff) { displayError("Not enough memory", true); return false; }
     // tft.drawRect(5,tftHeight-12, (tftWidth-10), 9, bruceConfig.priColor);
     while ((bytesRead = source.read(buff, bufSize)) > 0) {
         if (dest.write(buff, bytesRead) != bytesRead) {
@@ -731,7 +732,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
             String filepath = Folder + (Folder == "/" ? "" : "/") + fileList[index].filename;
             String filename = fileList[index].filename;
             Serial.println(filepath + " --> " + filename);
-            fileList.clear();  // Clear memory to allow other functions to work better
+            std::vector<FileList>().swap(fileList); // Release directory storage before opening a tool.
             sdOptions.clear(); // its parallel display list too
 
             options = {
@@ -879,7 +880,7 @@ String loopSD(FS &fs, bool filePicker, const String &allowed_ext, String rootPat
             reload = true;
         }
     }
-    fileList.clear();
+    std::vector<FileList>().swap(fileList);
     return result;
 }
 
@@ -951,20 +952,19 @@ void fileInfo(FS &fs, const String &filepath) {
         unit = "kB";
     }
 
-    drawMainBorderWithTitle("FILE INFO");
-    padprintln("");
-    padprintln("Path: " + filepath);
-    padprintln("");
-    padprintf("Bytes: %d\n", bytesize);
-    padprintln("");
-    padprintf("Size: %.02f %s\n", filesize, unit.c_str());
-    padprintln("");
-    padprintf("Modified: %s\n", ctime(&modifiedTime));
-
+    // Scroll the metadata so long Arabic paths and dates remain reachable.
+    ScrollableTextArea area("FILE INFO");
+    area.addLine(arFormat("Path: %s", filepath.c_str()));
+    area.addLine(arFormat("Bytes: %d", bytesize));
+    area.addLine(arFormat("Size: %.02f %s", filesize, unit.c_str()));
+    char date[24] = {};
+    struct tm modified = {};
+    localtime_r(&modifiedTime, &modified);
+    strftime(date, sizeof(date), "%Y-%m-%d %H:%M:%S", &modified);
+    area.addLine(arFormat("Modified: %s", date));
     file.close();
     delay(100);
-
-    while (!check(EscPress) && !check(SelPress)) { delay(100); }
+    area.show();
 
     return;
 }

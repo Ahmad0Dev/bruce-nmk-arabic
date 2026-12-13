@@ -49,6 +49,18 @@ struct SMBClientState {
     uint8_t challenge[8];
 } smbState;
 
+static void stopResponderResources() {
+    smbState.client.stop();
+    smbState.active = false;
+    smbServer.stop();
+    nbnsUDP.stop();
+    llmnrUDP.stop();
+}
+
+struct ResponderResourceScope {
+    ~ResponderResourceScope() { stopResponderResources(); }
+};
+
 /* =================  CONST & FLAGS SMB  ================= */
 #define SMB_FLAGS_REPLY 0x80
 #define SMB_FLAGS2_UNICODE 0x8000
@@ -193,41 +205,15 @@ void updateHashUI() {
     // auto& d = M5Cardputer.Display;
     drawMainBorderWithTitle("RESPONDER", true); // clear
 
-    // 1) NTLM count
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.setCursor(BORDER_PAD_X, BORDER_PAD_Y + FM * LH);
-    tft.print("NTLM: ");
-    tft.setTextSize(FM);
-    tft.println(hashCount);
-
-    // 2) User
-    tft.setTextSize(FP);
-    tft.setCursor(BORDER_PAD_X, tft.getCursorY());
-    tft.print("User: ");
-    tft.setTextSize(FM);
-    tft.println(lastUser);
-
-    // 3) Domain
-    tft.setTextSize(FP);
-    tft.setCursor(BORDER_PAD_X, tft.getCursorY());
-    tft.print("Domain: ");
-    tft.setTextSize(FM);
-    tft.println(lastDomain);
-
-    // 4) Client (hostname)
-    tft.setTextSize(FP);
-    tft.setCursor(BORDER_PAD_X, tft.getCursorY());
-    tft.print("Client: ");
-    tft.setTextSize(FM);
-    tft.println(lastClient);
-
-    // 5) Query (NBNS/LLMNR + name)
-    tft.setTextSize(FP);
-    tft.setCursor(BORDER_PAD_X, tft.getCursorY());
-    tft.print(lastQueryProtocol + ": ");
-    tft.setTextSize(FM);
-    tft.println(lastQueryName);
+    const int x=BORDER_PAD_X, w=tftWidth-2*x, step=AR_LINE_H+2;
+    int y=BORDER_PAD_Y+FM*LH;
+    tft.drawString(arFormat("NTLM: %s",String(hashCount).c_str()),x,y,1);y+=step;
+    tft.drawString(arFormat("User: %s",lastUser.c_str()),x,y,1);y+=step;
+    tft.drawString(arFormat("Domain: %s",lastDomain.c_str()),x,y,1);y+=step;
+    tft.drawString(arFormat("Client: %s",lastClient.c_str()),x,y,1);y+=step;
+    tft.drawString(lastQueryProtocol+": "+lastQueryName,x,y,1);
 }
 
 void extractAndPrintHash(uint8_t *pkt, uint32_t smbLength, uint8_t *ntlm) {
@@ -569,6 +555,8 @@ void decodeNetBIOSLabel(const uint8_t *enc32, char *out, size_t outSize) {
 ** Description:             Main function to start LLMNR Poisoning and wait for Clients Interection
 ***************************************************************************************/
 void responder() {
+    stopResponderResources();
+    ResponderResourceScope resourceScope;
 
     drawMainBorderWithTitle("RESPONDER");
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
@@ -609,11 +597,11 @@ void responder() {
             if (hashCount == 0) {
                 tft.setCursor(BORDER_PAD_X, BORDER_PAD_Y + FM * LH);
                 tft.setTextSize(FP);
-                tft.println("Waiting LLMNR Interact");
+                uiPrintln("Waiting LLMNR Interact");
             } else if (hashCount == 1) {
                 tft.setCursor(10, tftHeight - (7 + 2 * FP * LH));
                 tft.setTextSize(FP);
-                tft.println("Found Interaction!");
+                uiPrintln("Found Interaction!");
                 tft.setCursor(10, tftHeight - (6 + FP * LH));
                 tft.println("thanks 7h30th3r0n3");
             }
@@ -1058,12 +1046,11 @@ void responder() {
                                         smbState.active = false;
                                     }
                                 } else if (
-                                    packet[0] == 0xFF && packet[1] == 'S' && packet[2] == 'M' &&
+                                    smbLength >= 4 && packet[0] == 0xFF && packet[1] == 'S' && packet[2] == 'M' &&
                                     packet[3] == 'B'
                                 ) {
                                     Serial.println(F("Paquet SMBv1 received."));
                                     handleSMB1(packet, smbLength);
-                                    continue;
                                 }
                             }
                             free(packet);

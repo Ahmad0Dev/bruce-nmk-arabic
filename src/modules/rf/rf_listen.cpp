@@ -1,4 +1,5 @@
 #include "rf_listen.h"
+#include "rf_module_scope.h"
 
 #include "../others/audio.h"
 
@@ -68,6 +69,7 @@ void rf_listen() {
         displayError("CC1101 not found!", true);
         return;
     }
+    RfModuleCleanup radioCleanup;
 
     ELECHOUSE_cc1101.setRxBW(58);
     ELECHOUSE_cc1101.setModulation(2);

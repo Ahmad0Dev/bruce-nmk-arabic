@@ -1,3 +1,4 @@
+#include "core/arabic.h"
 #if !defined(LITE_VERSION)
 #include "ducky_typer.h"
 #include "core/display.h"
@@ -814,12 +815,12 @@ void ducky_setup(HIDInterface *&hid, bool ble) {
                 }
             }
         }
-        printStatusBadUSBBLE(String(BTN_ALIAS) + " to start");
+        printStatusBadUSBBLE(arFormat("%s to start", arTr(BTN_ALIAS).c_str()));
         if (!waitForButtonPress()) { goto EXIT; }
         delay(200);
         key_input(*fs, bad_script, hid);
 
-        printStatusBadUSBBLE("Finished - " + String(BTN_ALIAS) + " to restart");
+        printStatusBadUSBBLE(arFormat("Finished - %s to restart", arTr(BTN_ALIAS).c_str()));
         if (!waitForButtonPress()) { goto EXIT; }
 
         goto StartRunningScript;
@@ -865,21 +866,21 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor);
     tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, FP * 8 * 3 + 2 + STATUS_BAR_HEIGHT);
-    tft.print("Run Time:");
+    // Runtime is drawn as one translated line by printDecimalTime().
     printDecimalTime(0);
 
     tft.drawLine(
         BORDER_OFFSET_FROM_SCREEN_EDGE,
-        tftHeight / 2 - FP * 4 - 2,
+        96,
         tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE,
-        tftHeight / 2 - FP * 4 - 2,
+        96,
         bruceConfig.priColor
     );
     if (!bruceConfig.badUSBBLEShowOutput) {
         tft.setTextSize(FP);
         tft.setTextColor(TFT_RED);
-        tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, tftHeight / 2);
-        tft.print("Script output disabled");
+        tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, 100);
+        uiPrint("Script output disabled");
     }
 
     uint32_t startMillisBADUSBBLE = millis();
@@ -904,11 +905,11 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
             RepeatTmp = lineContent.substring(spaceIndex + 1);
             if (RepeatTmp.toInt() <= 0) {
                 RepeatTmp = "1";
-                printTFTBadUSBBLE("REPEAT argument NaN, repeating once", ALCOLOR, true);
+                printTFTBadUSBBLE(arTr("REPEAT argument NaN, repeating once"), ALCOLOR, true);
             }
         } else if (spaceIndex == -1 && lineContent == "REPEAT") {
             RepeatTmp = "1";
-            printTFTBadUSBBLE("REPEAT without argument, repeating once", ALCOLOR, true);
+            printTFTBadUSBBLE(arTr("REPEAT without argument, repeating once"), ALCOLOR, true);
         } else {
             if (spaceIndex > 0) {
                 Command = lineContent.substring(0, spaceIndex);
@@ -994,7 +995,7 @@ void key_input(FS fs, const String &bad_script, HIDInterface *_hid) {
             }
 
             if (PriCmd == nullptr) {
-                printTFTBadUSBBLE(Command + " - UNKNOWN COMMAND", ALCOLOR, true);
+                printTFTBadUSBBLE(arFormat("%s - UNKNOWN COMMAND", Command.c_str()), ALCOLOR, true);
             } else if (PriCmd->type != DuckyCommandType_Comment) {
                 printTFTBadUSBBLE(Command, bruceConfig.priColor);
                 if (Argument.length() > 0) {
@@ -1066,17 +1067,15 @@ void ducky_keyboard(HIDInterface *&hid, bool ble) {
     drawMainBorder();
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor);
-    tft.drawString("Keyboard Started", tftWidth / 2, tftHeight / 2);
+    drawUiString("Keyboard Started", 4, tftHeight / 2 - 9, tftWidth - 8, 1);
 
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.setTextSize(FP);
     drawMainBorder();
     tft.setCursor(BORDER_PAD_X, BORDER_PAD_Y);
-    if (ble) tft.println("BLE Keyboard:");
-    else tft.println("USB Keyboard:");
-    tft.drawCentreString(
-        "> " + String(KB_HID_EXIT_MSG) + " <", tftWidth / 2, tftHeight - BORDER_PAD_X - LH * FP, 1
-    );
+    if (ble) uiPrintln("BLE Keyboard:");
+    else uiPrintln("USB Keyboard:");
+    drawUiString(KB_HID_EXIT_MSG, BORDER_PAD_X, tftHeight - BORDER_PAD_X - 18, tftWidth - 2 * BORDER_PAD_X, 1);
     tft.setTextSize(FP);
 
     while (1) {
@@ -1191,7 +1190,7 @@ void ducky_keyboard(HIDInterface *&hid, bool ble) {
                                }});
 
             String sendQueueLabel = "Send Queue";
-            if (!queuedKeys.empty()) sendQueueLabel += " (" + String(queuedKeys.size()) + ")";
+            if (!queuedKeys.empty()) sendQueueLabel = arFormat("Send Queue (%u)", (unsigned)queuedKeys.size());
             options.push_back({sendQueueLabel, [&]() { sendQueuedKeys(hid, queueRecording, queuedKeys); }});
             options.back().enabled = !queuedKeys.empty();
 
@@ -1325,49 +1324,42 @@ void sendAltString(HIDInterface *hid, const String &text) {
 // ============================================================================
 
 void printTextAtPosition(uint16_t xOffset, uint16_t yOffset, const String &text) {
-    uint16_t currentTextCursorX = tft.getCursorX();
-    uint16_t currentTextCursorY = tft.getCursorY();
-
-    uint16_t x = FP * 6 * xOffset + 2 + BORDER_OFFSET_FROM_SCREEN_EDGE;
-    uint16_t y = FP * 8 * yOffset + 2 + STATUS_BAR_HEIGHT;
-
+    uint16_t oldX = tft.getCursorX(), oldY = tft.getCursorY();
+    int y = yOffset == 2 ? 52 : 74;
     tft.setTextSize(FP);
-    tft.setTextColor(bruceConfig.secColor);
-    tft.setCursor(x, y);
-    tft.fillRect(x, y, tftWidth - x - BORDER_OFFSET_FROM_SCREEN_EDGE * 2, FP * 8, bruceConfig.bgColor);
-    tft.print(text);
-    tft.setCursor(currentTextCursorX, currentTextCursorY);
+    tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
+    tft.fillRect(BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X, 20, bruceConfig.bgColor);
+    drawUiString(text, BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X, 2);
+    tft.setCursor(oldX, oldY);
 }
 
-void printStatusBadUSBBLE(const String &text) { printTextAtPosition(8, 2, text); }
+void printStatusBadUSBBLE(const String &text) {
+    printTextAtPosition(0, 2, arFormat("Status: %s", arTrMsg(text).c_str()));
+}
 
-void printDecimalTime(uint32_t timeElapsed) { printTextAtPosition(10, 3, formatTimeDecimal(timeElapsed)); }
+void printDecimalTime(uint32_t timeElapsed) {
+    printTextAtPosition(0, 3, arFormat("Run time: %s", formatTimeDecimal(timeElapsed).c_str()));
+}
 
 void printHeaderBadUSBBLE(const String &bad_script) {
     tft.fillScreen(bruceConfig.bgColor);
     drawMainBorder();
-
     tft.setTextSize(FP);
-    tft.setTextColor(bruceConfig.priColor);
-    drawUiString("BadUSB/BLE", BORDER_PAD_X, FP + STATUS_BAR_HEIGHT, tftWidth - 2 * BORDER_PAD_X, 1);
-
-    tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, FP * 8 * 1 + 2 + STATUS_BAR_HEIGHT);
-    tft.print("Script: ");
-    tft.setTextColor(bruceConfig.secColor);
-    tft.print(bad_script.substring(bad_script.lastIndexOf("/") + 1));
-
-    tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE * 2, FP * 8 * 2 + 2 + STATUS_BAR_HEIGHT);
-    tft.setTextColor(bruceConfig.priColor);
-    tft.println("Status:");
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    drawUiString("BadUSB/BLE", BORDER_PAD_X, 10, tftWidth - 2 * BORDER_PAD_X, 1);
+    // Filename is inserted after format translation; its contents are never dictionary keys.
+    String name = bad_script.substring(bad_script.lastIndexOf("/") + 1);
+    drawUiString(arFormat("Script: %s", name.c_str()), BORDER_PAD_X, 30, tftWidth - 2 * BORDER_PAD_X, 2);
+    printStatusBadUSBBLE("Preparing");
 }
 
 void printTFTBadUSBBLE(const String &text, uint16_t color, bool newline) {
     if (!bruceConfig.badUSBBLEShowOutput) return;
 
-    static int bottomHalfStartY = tftHeight / 2;
+    const int bottomHalfStartY = 100;
     const int leftX = BORDER_OFFSET_FROM_SCREEN_EDGE * 2;
     const int rightLimit = tftWidth - BORDER_OFFSET_FROM_SCREEN_EDGE * 2;
-    const int lineHeight = 9;
+    const int lineHeight = 20;
 
     int cursorX = tft.getCursorX();
     if (cursorX < leftX || cursorX > rightLimit) { cursorX = leftX; }
@@ -1393,7 +1385,7 @@ void printTFTBadUSBBLE(const String &text, uint16_t color, bool newline) {
     int maxChars = availableWidth / charWidth;
 
     String textToPrint = text;
-    if (text.length() > maxChars) { textToPrint = text.substring(0, maxChars); }
+    if (text.length() > maxChars) { textToPrint = text.substring(0, arUtf8Prefix(text.c_str(), maxChars)); }
 
     if (newline) {
         tft.println(textToPrint);
@@ -1420,7 +1412,7 @@ bool waitForButtonPress() {
 
 bool handlePauseResume() {
     while (check(SelPress)) { vTaskDelay(pdMS_TO_TICKS(1)); }
-    printStatusBadUSBBLE("Paused - " + String(BTN_ALIAS) + " to resume");
+    printStatusBadUSBBLE(arFormat("Paused - %s to resume", arTr(BTN_ALIAS).c_str()));
     if (!waitForButtonPress()) {
         printStatusBadUSBBLE("Canceled");
         return false;
@@ -1437,12 +1429,17 @@ void PresenterMode(HIDInterface *&hid, bool ble) {
     // Double cleanup before starting
     if (ble) safeCleanupDuckyBLE(hid);
     ducky_startKb(hid, ble, 3); // functionId 3 = Presenter
+    if (hid == nullptr) {
+        returnToMenu = true;
+        return;
+    }
 
     displayTextLine("Pairing...");
 
     while (!hid->isConnected() && !check(EscPress)) { vTaskDelay(pdMS_TO_TICKS(1)); }
 
     if (!hid->isConnected()) {
+        if (ble) safeCleanupDuckyBLE(hid);
         displayWarning("Canceled", true);
         returnToMenu = true;
         return;
@@ -1461,17 +1458,17 @@ void PresenterMode(HIDInterface *&hid, bool ble) {
 
         tft.setTextSize(FM);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawCentreString("PRESENTER", tftWidth / 2, 10, 1);
+        drawUiString("PRESENTER", 4, 10, tftWidth - 8, 1);
 
         tft.drawFastHLine(10, 35, tftWidth - 20, bruceConfig.priColor);
 
         tft.setTextSize(FM);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawCentreString("Time", tftWidth / 2, tftHeight / 2 + 15, 1);
+        drawUiString("Time", 4, tftHeight / 2 + 15, tftWidth - 8, 1);
 
         tft.setTextSize(FP);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawCentreString("<< PREV | SEL | NEXT >>", tftWidth / 2, tftHeight - 15, 1);
+        drawUiString("<< PREV | SEL | NEXT >>", 4, tftHeight - 20, tftWidth - 8, 1);
     };
 
     // Tuned for text size 4 at LW=6/LH=8 defaults; scaled proportionally for other boards.
@@ -1485,8 +1482,8 @@ void PresenterMode(HIDInterface *&hid, bool ble) {
 
         tft.setTextSize(slideSize);
         tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
-        String slideStr = "Slide " + String(currentSlide);
-        tft.drawCentreString(slideStr, tftWidth / 2, slideDrawY, 1);
+        String slideStr = arFormat("Slide %d", currentSlide);
+        drawUiString(slideStr, 4, slideDrawY, tftWidth - 8, 1);
         lastDisplayedSlide = currentSlide;
     };
 

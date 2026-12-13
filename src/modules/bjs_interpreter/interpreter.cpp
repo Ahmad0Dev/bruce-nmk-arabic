@@ -12,6 +12,9 @@ extern "C" {
 #include "display_js.h"
 #include "globals_js.h"
 #include "i2c_js.h"
+#include "ble_js.h"
+#include "rfid_js.h"
+#include "uart_js.h"
 
 char *script = NULL;
 size_t scriptSize = 0;
@@ -60,6 +63,17 @@ static void stopInterpreterTask() {
     vTaskDelete(NULL);
 }
 
+static void releaseInterpreterResources(JSContext *ctx) {
+    js_timers_deinit(ctx);
+    JS_FreeContext(ctx);
+    // Finalizers must run while their external resources are still valid.
+    // These hooks release only resources acquired by this interpreter.
+    ble_js_release();
+    rfid_js_release();
+    uart_js_release();
+    i2c_js_release(); // frees i2c_bus pins or restores the borrowed sys_i2c clock
+}
+
 void interpreterHandler(void *pvParameters) {
     printMemoryUsage("init interpreter");
     if (script == NULL) {
@@ -102,14 +116,14 @@ void interpreterHandler(void *pvParameters) {
         psramAvailable ? "yes" : "no"
     );
     if (mem_size < 2000) {
-        print_errorMessage("Failed to allocate memory for JS engine, try restarting the device");
+        print_errorMessage(arTr("Failed to allocate memory for JS engine, try restarting the device").c_str());
         stopInterpreterTask();
         return;
     }
 
     uint8_t *mem_buf = psramAvailable ? (uint8_t *)ps_malloc(mem_size) : (uint8_t *)malloc(mem_size);
     if (mem_buf == NULL) {
-        print_errorMessage("Failed to allocate memory for JS engine, try restarting the device");
+        print_errorMessage(arTr("Failed to allocate memory for JS engine, try restarting the device").c_str());
         stopInterpreterTask();
         return;
     }
@@ -117,7 +131,7 @@ void interpreterHandler(void *pvParameters) {
     JSContext *ctx = JS_NewContext(mem_buf, mem_size, &js_stdlib);
     if (ctx == NULL) {
         free(mem_buf);
-        print_errorMessage("Failed to create JS context");
+        print_errorMessage(arTr("Failed to create JS context").c_str());
         stopInterpreterTask();
         return;
     }
@@ -132,7 +146,7 @@ void interpreterHandler(void *pvParameters) {
     JSValue val = JS_UNDEFINED;
     if (isBytecode) {
         if (JS_RelocateBytecode(ctx, (uint8_t *)script, scriptSize) != 0) {
-            print_errorMessage("Invalid or incompatible bytecode file");
+            print_errorMessage(arTr("Invalid or incompatible bytecode file").c_str());
         } else {
             val = JS_LoadBytecode(ctx, (const uint8_t *)script);
         }
@@ -174,9 +188,7 @@ void interpreterHandler(void *pvParameters) {
     if (JS_IsException(val)) { js_fatal_error_handler(ctx); }
 
     // Clean up.
-    js_timers_deinit(ctx);
-    i2c_js_release(); // frees the i2c_bus pins (or restores sys_i2c clock) taken by i2c.begin()
-    JS_FreeContext(ctx);
+    releaseInterpreterResources(ctx);
     free(mem_buf);
 
     printMemoryUsage("deinit interpreter");

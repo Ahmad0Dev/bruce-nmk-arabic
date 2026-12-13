@@ -120,14 +120,14 @@ void socks4Proxy(uint16_t port) {
         tft.setCursor(10, tft.getCursorY());
         tft.println("---");
         tft.setCursor(10, tft.getCursorY());
-        tft.println("CLIENT #" + String(connCount) + " " + clientIp);
+        uiPrintln(arFormat("CLIENT #%s %s", String(connCount).c_str(), clientIp.c_str()));
         Serial.println("[SOCKS4] Client #" + String(connCount) + " connected from " + clientIp);
 
         if (!readSocks4Request(client, cd, dstPort, dstIp, hostname, sizeof(hostname))) {
             sendSocks4Reply(client, SOCKS4_REP_REJECTED, 0, dstIp);
             client.stop();
             tft.setCursor(10, tft.getCursorY());
-            tft.println("  Bad request");
+            uiPrintln("Bad request");
             Serial.println("[SOCKS4] Bad request from " + clientIp);
             continue;
         }
@@ -135,7 +135,7 @@ void socks4Proxy(uint16_t port) {
             sendSocks4Reply(client, SOCKS4_REP_REJECTED, 0, dstIp);
             client.stop();
             tft.setCursor(10, tft.getCursorY());
-            tft.println("  Unsupported cmd");
+            uiPrintln("Unsupported cmd");
             continue;
         }
 
@@ -160,13 +160,13 @@ void socks4Proxy(uint16_t port) {
             sendSocks4Reply(client, SOCKS4_REP_REJECTED, 0, dstIp);
             client.stop();
             tft.setCursor(10, tft.getCursorY());
-            tft.println("  FAILED");
+            uiPrintln("FAILED");
             Serial.println("[SOCKS4] Connect failed: " + destStr);
             continue;
         }
 
         tft.setCursor(10, tft.getCursorY());
-        tft.println("  OK - relaying");
+        uiPrintln("OK - relaying");
         Serial.println("[SOCKS4] Tunnel up: " + clientIp + " <-> " + destStr);
 
         target.setNoDelay(true);
@@ -176,7 +176,7 @@ void socks4Proxy(uint16_t port) {
         target.stop();
         client.stop();
         tft.setCursor(10, tft.getCursorY());
-        tft.println("  Closed");
+        uiPrintln("Closed");
         Serial.println("[SOCKS4] Tunnel closed: " + clientIp + " -> " + destStr);
     }
 }

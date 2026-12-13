@@ -44,7 +44,11 @@ private:
     std::set<String> alertMACs;                   // Store alert MAC addresses from file
     bool scanWiFi = false;                        // Flag to scan WiFi networks
     bool scanBLE = false;                         // Flag to scan Bluetooth devices
+    bool wifiSessionStarted = false;
+    wifi_mode_t wifiModeBefore = WIFI_MODE_NULL;
+    bool wifiConnectedBefore = false;
     bool bleInitialized = false;                  // BLE init guard for wardriving
+    bool bleSessionOwned = false;
     int wifiNetworkCount = 0;                     // Counter fo wifi networks
     int bluetoothDeviceCount = 0;                 // Counter for bluetooth devices
     int foundMACAddressCount = 0;                 // Counter for found MAC addresses
@@ -57,6 +61,8 @@ private:
     // Setup
     /////////////////////////////////////////////////////////////////////////////////////
     void begin_wifi(void);
+    bool begin_ble(void);
+    bool release_ble(void);
     bool begin_gps(void);
     void end(void);
     void releasePins(void);

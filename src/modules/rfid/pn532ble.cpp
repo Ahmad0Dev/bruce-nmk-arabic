@@ -19,6 +19,10 @@ void Pn532ble::setup() {
 }
 
 bool Pn532ble::connect() {
+    if (!_bleSession.acquire()) {
+        displayError("Failed to init BLE", true);
+        return false;
+    }
     displayInfo("Turn on PN532 BLE");
     delay(500);
     displayBanner();
@@ -390,16 +394,16 @@ void Pn532ble::hf14aMfReadDumpMode() {
 
     if (tagInfo.sak == 0x08 || tagInfo.sak == 0x09 || tagInfo.sak == 0x18) {
         if (pn532_ble.isGen1A()) {
-            area.addLine("TYPE: " + tagInfo.type);
+            area.addUiLine("TYPE: " + tagInfo.type);
             area.scrollDown();
             area.draw();
-            area.addLine("UID:  " + tagInfo.uid_hex);
+            area.addUiLine("UID:  " + tagInfo.uid_hex);
             area.scrollDown();
             area.draw();
-            area.addLine("MAGI: Gen1A");
+            area.addUiLine("MAGI: Gen1A");
             area.scrollDown();
             area.draw();
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
             for (uint8_t i = 0; i < 64; i++) {
@@ -423,21 +427,21 @@ void Pn532ble::hf14aMfReadDumpMode() {
                 area.scrollDown();
                 area.draw();
             }
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
         } else if (pn532_ble.isGen4(gen4pwd)) {
             delay(200);
-            area.addLine("TYPE: " + tagInfo.type);
+            area.addUiLine("TYPE: " + tagInfo.type);
             area.scrollDown();
             area.draw();
-            area.addLine("UID:  " + tagInfo.uid_hex);
+            area.addUiLine("UID:  " + tagInfo.uid_hex);
             area.scrollDown();
             area.draw();
-            area.addLine("MAGI: Gen4");
+            area.addUiLine("MAGI: Gen4");
             area.scrollDown();
             area.draw();
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
             uint8_t sectorCount = getMifareClassicSectorCount(tagInfo.sak);
@@ -465,18 +469,18 @@ void Pn532ble::hf14aMfReadDumpMode() {
                     area.draw();
                 }
             }
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
         } else {
             tagInfo = pn532_ble.hf14aScan();
-            area.addLine("TYPE: " + tagInfo.type);
+            area.addUiLine("TYPE: " + tagInfo.type);
             area.scrollDown();
             area.draw();
-            area.addLine("UID:  " + tagInfo.uid_hex);
+            area.addUiLine("UID:  " + tagInfo.uid_hex);
             area.scrollDown();
             area.draw();
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
 
@@ -503,7 +507,7 @@ void Pn532ble::hf14aMfReadDumpMode() {
                     uint8_t blockData[16];
                     std::vector<uint8_t> res = pn532_ble.mfRdbl(blockIndex);
                     if (res.size() < 16) {
-                        area.addLine("Sector " + String(s) + " Block " + String(blockIndex) + " read failed");
+                        area.addUiLine(arFormat("Sector %u Block %u read failed", (unsigned)s, (unsigned)blockIndex));
                         area.scrollDown();
                         area.draw();
                         continue;
@@ -531,7 +535,7 @@ void Pn532ble::hf14aMfReadDumpMode() {
                     area.draw();
                 }
             }
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
         }
@@ -546,7 +550,7 @@ void Pn532ble::hf14aMfReadDumpMode() {
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     } else {
-        area.addLine("Not Mifare Ultralight");
+        area.addUiLine("Not Mifare Ultralight");
         area.scrollDown();
         area.draw();
     }
@@ -571,10 +575,10 @@ void Pn532ble::hf14aMfuReadDumpMode() {
 
     if (tagInfo.sak == 0x00) {
         mfud.clear();
-        area.addLine("TYPE: " + tagInfo.type);
+        area.addUiLine("TYPE: " + tagInfo.type);
         area.scrollDown();
         area.draw();
-        area.addLine("UID:  " + tagInfo.uid_hex);
+        area.addUiLine("UID:  " + tagInfo.uid_hex);
         area.scrollDown();
         area.draw();
 
@@ -585,8 +589,8 @@ void Pn532ble::hf14aMfuReadDumpMode() {
             if (res.size() == 17) { res.erase(res.begin()); }
             if (block == 0 && res.size() == 16) {
                 max_block = res[14] * 2 + 9;
-                area.addLine("PAGE: " + String(max_block));
-                area.addLine("------------");
+                area.addUiLine("PAGE: " + String(max_block));
+                area.addUiLine("------------");
                 area.scrollDown();
                 area.draw();
             }
@@ -627,7 +631,7 @@ void Pn532ble::hf14aMfuReadDumpMode() {
             }
             block += 4;
         }
-        area.addLine("------------");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         pn532_ble.wakeup();
@@ -641,7 +645,7 @@ void Pn532ble::hf14aMfuReadDumpMode() {
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     } else {
-        area.addLine("Not Mifare Ultralight");
+        area.addUiLine("Not Mifare Ultralight");
         area.scrollDown();
         area.draw();
     }
@@ -664,8 +668,8 @@ void Pn532ble::hf14aMfuWriteDumpMode() {
 
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
     if (tagInfo.sak == 0x00) {
-        area.addLine("Write Mifare Ultralight");
-        area.addLine("------------");
+        area.addUiLine("Write Mifare Ultralight");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         delay(200);
@@ -684,15 +688,15 @@ void Pn532ble::hf14aMfuWriteDumpMode() {
             std::vector<uint8_t> data(mfud.begin() + i, mfud.begin() + i + 4);
             bool res = pn532_ble.mfuWrbl(block, data);
             if (res) {
-                area.addLine("Block " + String(block) + " write success");
+                area.addUiLine(arFormat("Block %u write success", (unsigned)(block)));
             } else {
-                area.addLine("Block " + String(block) + " write failed");
+                area.addUiLine(arFormat("Block %u write failed", (unsigned)(block)));
             }
             area.scrollDown();
             area.draw();
             block += 4;
         }
-        area.addLine("------------");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
 
@@ -706,7 +710,7 @@ void Pn532ble::hf14aMfuWriteDumpMode() {
             vTaskDelay(pdMS_TO_TICKS(1));
         }
     } else {
-        area.addLine("Not Mifare Ultralight");
+        area.addUiLine("Not Mifare Ultralight");
         area.scrollDown();
         area.draw();
     }
@@ -727,8 +731,8 @@ void Pn532ble::hf14aMfWriteDumpMode() {
     drawMainBorder(true);
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
     if (mfd.size() == 1024 && pn532_ble.isGen1A()) {
-        area.addLine("Write Mifare Classic");
-        area.addLine("------------");
+        area.addUiLine("Write Mifare Classic");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         delay(200);
@@ -739,19 +743,19 @@ void Pn532ble::hf14aMfWriteDumpMode() {
             std::vector<uint8_t> res2 =
                 pn532_ble.sendData(std::vector<uint8_t>(blockData, blockData + 16), true);
             if (res2.size() > 0 && res2[0] == 0x00) {
-                area.addLine("Block " + String(i) + " write success");
+                area.addUiLine(arFormat("Block %u write success", (unsigned)(i)));
             } else {
-                area.addLine("Block " + String(i) + " write failed");
+                area.addUiLine(arFormat("Block %u write failed", (unsigned)(i)));
             }
             area.scrollDown();
             area.draw();
         }
-        area.addLine("------------");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
     } else if (pn532_ble.isGen4(gen4pwd)) {
-        area.addLine("Write Dump to Gen4");
-        area.addLine("------------");
+        area.addUiLine("Write Dump to Gen4");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         std::vector<uint8_t> pwd;
@@ -779,7 +783,7 @@ void Pn532ble::hf14aMfWriteDumpMode() {
             configCmd.insert(configCmd.end(), default7bS50Config.begin(), default7bS50Config.end());
             gen4Type = "7B S50";
         } else {
-            area.addLine("Config Gen4 failed");
+            area.addUiLine("Config Gen4 failed");
             area.scrollDown();
             area.draw();
             return;
@@ -787,7 +791,7 @@ void Pn532ble::hf14aMfWriteDumpMode() {
 
         std::vector<uint8_t> res = pn532_ble.sendData(configCmd, true);
         if (res.size() > 0 && res[0] == 0x00) {
-            area.addLine("Config Gen4 to " + gen4Type + " success");
+            area.addUiLine(arFormat("Config Gen4 to %s success", gen4Type.c_str()));
             area.scrollDown();
             area.draw();
             delay(500);
@@ -798,46 +802,46 @@ void Pn532ble::hf14aMfWriteDumpMode() {
                 blockWriteCommand.insert(blockWriteCommand.end(), data.begin(), data.end());
                 std::vector<uint8_t> res = pn532_ble.sendData(blockWriteCommand, true);
                 if (res.size() > 0 && res[0] == 0x00) {
-                    area.addLine("Block " + String(i) + " write success");
+                    area.addUiLine(arFormat("Block %u write success", (unsigned)(i)));
                 } else {
-                    area.addLine("Block " + String(i) + " write failed");
+                    area.addUiLine(arFormat("Block %u write failed", (unsigned)(i)));
                 }
                 area.scrollDown();
                 area.draw();
             }
-            area.addLine("------------");
+            area.addUiLine("------------");
             area.scrollDown();
             area.draw();
         } else {
-            area.addLine("Config Gen4 to S50 failed");
+            area.addUiLine("Config Gen4 to S50 failed");
             area.scrollDown();
             area.draw();
         }
     } else if (pn532_ble.isGen3()) {
-        area.addLine("Write to Gen3");
-        area.addLine("------------");
+        area.addUiLine("Write to Gen3");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         uint8_t uidSize = pn532_ble.hf14aTagInfo.uidSize;
-        area.addLine("Set UID");
+        area.addUiLine("Set UID");
         area.scrollDown();
         area.draw();
         std::vector<uint8_t> setUidCmd = {0x90, 0xFB, 0xCC, 0xCC, 0x07};
         for (byte i = 0; i < uidSize; i++) { setUidCmd.push_back(mfd[i]); }
         pn532_ble.sendData(setUidCmd, true);
-        area.addLine("Set UID Block");
+        area.addUiLine("Set UID Block");
         area.scrollDown();
         area.draw();
         std::vector<uint8_t> setBlock0Config = {0x90, 0xF0, 0xCC, 0xCC, 0x10};
         for (byte i = 0; i < 16; i++) { setBlock0Config.push_back(mfd[i]); }
         std::vector<uint8_t> res = pn532_ble.sendData(setBlock0Config, true);
         if (res.size() > 0 && res[0] == 0x00) {
-            area.addLine("UID and Block0 write success");
+            area.addUiLine("UID and Block0 write success");
             area.scrollDown();
             area.draw();
             hf14aMfWriteDump(area);
         } else {
-            area.addLine("UID and Block0 write failed");
+            area.addUiLine("UID and Block0 write failed");
             area.scrollDown();
             area.draw();
         }
@@ -872,7 +876,7 @@ void Pn532ble::hf14aMfWriteDump(ScrollableTextArea &area) {
             );
         }
         if (!authResult) {
-            area.addLine("Sector " + String(s) + " auth failed");
+            area.addUiLine(arFormat("Sector %u auth failed", (unsigned)s));
             area.scrollDown();
             area.draw();
             continue;
@@ -882,15 +886,15 @@ void Pn532ble::hf14aMfWriteDump(ScrollableTextArea &area) {
             std::vector<uint8_t> data(mfd.begin() + blockIndex * 16, mfd.begin() + blockIndex * 16 + 16);
             bool writeResult = pn532_ble.mfWrbl(blockIndex, data);
             if (writeResult) {
-                area.addLine("Block " + String(blockIndex) + " write success");
+                area.addUiLine(arFormat("Block %u write success", (unsigned)(blockIndex)));
             } else {
-                area.addLine("Block " + String(blockIndex) + " write failed");
+                area.addUiLine(arFormat("Block %u write failed", (unsigned)(blockIndex)));
             }
             area.scrollDown();
             area.draw();
         }
     }
-    area.addLine("------------");
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
 }
@@ -920,12 +924,12 @@ void Pn532ble::hf15ReadDumpMode() {
 
     iso15dump.clear();
     if (tagInfo.blockSize > 0) {
-        area.addLine("UID:  " + tagInfo.uid_hex);
-        area.addLine("DSFID: " + String(tagInfo.dsfid, HEX));
-        area.addLine("AFI:   " + String(tagInfo.afi, HEX));
-        area.addLine("ICRef: " + String(tagInfo.icRef, HEX));
-        area.addLine("BlockSize: " + String(tagInfo.blockSize));
-        area.addLine("------------");
+        area.addUiLine("UID:  " + tagInfo.uid_hex);
+        area.addUiLine("DSFID: " + String(tagInfo.dsfid, HEX));
+        area.addUiLine("AFI:   " + String(tagInfo.afi, HEX));
+        area.addUiLine("ICRef: " + String(tagInfo.icRef, HEX));
+        area.addUiLine("BlockSize: " + String(tagInfo.blockSize));
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
         for (uint8_t i = 0; i < tagInfo.blockSize; i++) {
@@ -944,7 +948,7 @@ void Pn532ble::hf15ReadDumpMode() {
             area.scrollDown();
             area.draw();
         }
-        area.addLine("------------");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
     }
@@ -976,12 +980,12 @@ void Pn532ble::hf15WriteDumpMode() {
 
     iso15dump.clear();
     if (tagInfo.blockSize > 0) {
-        area.addLine("UID:  " + tagInfo.uid_hex);
-        area.addLine("DSFID: " + String(tagInfo.dsfid, HEX));
-        area.addLine("AFI:   " + String(tagInfo.afi, HEX));
-        area.addLine("ICRef: " + String(tagInfo.icRef, HEX));
-        area.addLine("BlockSize: " + String(tagInfo.blockSize));
-        area.addLine("------------");
+        area.addUiLine("UID:  " + tagInfo.uid_hex);
+        area.addUiLine("DSFID: " + String(tagInfo.dsfid, HEX));
+        area.addUiLine("AFI:   " + String(tagInfo.afi, HEX));
+        area.addUiLine("ICRef: " + String(tagInfo.icRef, HEX));
+        area.addUiLine("BlockSize: " + String(tagInfo.blockSize));
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
 
@@ -995,15 +999,15 @@ void Pn532ble::hf15WriteDumpMode() {
             std::vector<uint8_t> data(iso15dump.begin() + i * 4, iso15dump.begin() + i * 4 + 4);
             bool writeResult = pn532_ble.hf15Wrbl(i, data);
             if (writeResult) {
-                area.addLine("Block " + String(i) + " write success");
+                area.addUiLine(arFormat("Block %u write success", (unsigned)(i)));
             } else {
-                area.addLine("Block " + String(i) + " write failed");
+                area.addUiLine(arFormat("Block %u write failed", (unsigned)(i)));
             }
             area.scrollDown();
             area.draw();
         }
 
-        area.addLine("------------");
+        area.addUiLine("------------");
         area.scrollDown();
         area.draw();
     }
@@ -1048,9 +1052,9 @@ void Pn532ble::loadMifareClassicDumpFile() {
     displayBanner();
 
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-    area.addLine("Dump: " + filePath);
-    area.addLine("Size: " + String(mfd.size()));
-    area.addLine("------------");
+    area.addUiLine("Dump: " + filePath);
+    area.addUiLine("Size: " + String(mfd.size()));
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
     delay(200);
@@ -1066,7 +1070,7 @@ void Pn532ble::loadMifareClassicDumpFile() {
         area.draw();
         blockIndex++;
     }
-    area.addLine("------------");
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
 
@@ -1105,9 +1109,9 @@ void Pn532ble::loadMifareUltralightDumpFile() {
     displayBanner();
 
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-    area.addLine("Dump: " + filePath);
-    area.addLine("Size: " + String(mfd.size()));
-    area.addLine("------------");
+    area.addUiLine("Dump: " + filePath);
+    area.addUiLine("Size: " + String(mfd.size()));
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
     delay(200);
@@ -1123,7 +1127,7 @@ void Pn532ble::loadMifareUltralightDumpFile() {
         area.draw();
         blockIndex++;
     }
-    area.addLine("------------");
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
 
@@ -1162,9 +1166,9 @@ void Pn532ble::loadIso15693DumpFile() {
     displayBanner();
 
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-    area.addLine("Dump: " + filePath);
-    area.addLine("Size: " + String(iso15dump.size()));
-    area.addLine("------------");
+    area.addUiLine("Dump: " + filePath);
+    area.addUiLine("Size: " + String(iso15dump.size()));
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
     delay(200);
@@ -1180,7 +1184,7 @@ void Pn532ble::loadIso15693DumpFile() {
         area.draw();
         blockIndex++;
     }
-    area.addLine("------------");
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
 
@@ -1196,9 +1200,9 @@ void Pn532ble::loadIso15693DumpFile() {
 
 void Pn532ble::ntagEmulationMode() {
     ScrollableTextArea area(FP, 10, 28, tftWidth - 20, tftHeight - 38);
-    area.addLine("Emulate Tag");
+    area.addUiLine("Emulate Tag");
     area.addLine(emulationNdefData);
-    area.addLine("------------");
+    area.addUiLine("------------");
     area.scrollDown();
     area.draw();
     delay(200);
@@ -1220,7 +1224,7 @@ void Pn532ble::ntagEmulationMode() {
         hexStr.toUpperCase();
         respStr += hexStr + " ";
     }
-    area.addLine(respStr);
+    area.addUiLine(respStr);
     area.scrollDown();
     area.draw();
     std::vector<uint8_t> compatibilityContainer = {
@@ -1260,7 +1264,7 @@ void Pn532ble::ntagEmulationMode() {
         area.draw();
 
         if (resp[0] == 0x29 || resp[0] == 0x25) {
-            area.addLine("Reinit as target");
+            area.addUiLine("Reinit as target");
             area.scrollDown();
             area.draw();
             initAsTargetResult = pn532_ble.tgInitAsTarget(tgInitAsTargetCmd);
@@ -1269,7 +1273,7 @@ void Pn532ble::ntagEmulationMode() {
 
         if (resp.size() < 5) {
             delay(10);
-            area.addLine("Invalid response");
+            area.addUiLine("Invalid response");
             area.scrollDown();
             area.draw();
             continue;
@@ -1285,7 +1289,7 @@ void Pn532ble::ntagEmulationMode() {
 
         if (ins == ApduCommand::ISO7816_SELECT_FILE) {
             if (p1 == ApduCommand::C_APDU_P1_SELECT_BY_ID) {
-                area.addLine("Reader: Select by ID");
+                area.addUiLine("Reader: Select by ID");
                 area.scrollDown();
                 area.draw();
                 if (p2 != 0x0C) {
@@ -1303,7 +1307,7 @@ void Pn532ble::ntagEmulationMode() {
                     };
                 }
             } else if (p1 == ApduCommand::C_APDU_P1_SELECT_BY_NAME) {
-                area.addLine("Reader: Select by Name");
+                area.addUiLine("Reader: Select by Name");
                 area.scrollDown();
                 area.draw();
                 std::vector<uint8_t> application(resp.begin() + 3, resp.begin() + 12);
@@ -1313,7 +1317,7 @@ void Pn532ble::ntagEmulationMode() {
                     wbuf = {
                         ApduCommand::R_APDU_SW1_COMMAND_COMPLETE, ApduCommand::R_APDU_SW2_COMMAND_COMPLETE
                     };
-                    area.addLine("Application: V1");
+                    area.addUiLine("Application: V1");
                     area.scrollDown();
                     area.draw();
                 } else {
@@ -1321,12 +1325,12 @@ void Pn532ble::ntagEmulationMode() {
                         ApduCommand::R_APDU_SW1_FUNCTION_NOT_SUPPORTED,
                         ApduCommand::R_APDU_SW2_FUNCTION_NOT_SUPPORTED
                     };
-                    area.addLine("Application not found");
+                    area.addUiLine("Application not found");
                     area.scrollDown();
                     area.draw();
                 }
             } else {
-                area.addLine("Reader: Unknown function");
+                area.addUiLine("Reader: Unknown function");
                 area.scrollDown();
                 area.draw();
                 wbuf = {
@@ -1335,7 +1339,7 @@ void Pn532ble::ntagEmulationMode() {
                 };
             }
         } else if (ins == ApduCommand::ISO7816_READ_BINARY) {
-            area.addLine("Reader: Read Binary");
+            area.addUiLine("Reader: Read Binary");
             area.scrollDown();
             area.draw();
             if (currentFile == TagFile::NONE) {
@@ -1344,7 +1348,7 @@ void Pn532ble::ntagEmulationMode() {
                 };
             } else if (currentFile == TagFile::CC) {
                 if (p1p2Length > NdefCommand::NDEF_MAX_LENGTH) {
-                    area.addLine("Reached max length");
+                    area.addUiLine("Reached max length");
                     area.scrollDown();
                     area.draw();
                     wbuf = {
@@ -1352,7 +1356,7 @@ void Pn532ble::ntagEmulationMode() {
                         ApduCommand::R_APDU_SW2_END_OF_FILE_BEFORE_REACHED_LE_BYTES
                     };
                 } else {
-                    area.addLine("Set CC Data");
+                    area.addUiLine("Set CC Data");
                     area.scrollDown();
                     area.draw();
                     compatibilityContainer[11] = (NdefCommand::NDEF_MAX_LENGTH & 0xFF00) >> 8;
@@ -1368,7 +1372,7 @@ void Pn532ble::ntagEmulationMode() {
                 }
             } else if (currentFile == TagFile::NDEF) {
                 if (p1p2Length > NdefCommand::NDEF_MAX_LENGTH) {
-                    area.addLine("NDEF Read failed");
+                    area.addUiLine("NDEF Read failed");
                     area.scrollDown();
                     area.draw();
                     wbuf = {
@@ -1382,7 +1386,7 @@ void Pn532ble::ntagEmulationMode() {
                         payloadStr += payload[i] < 0x10 ? "0" : "";
                         payloadStr += String(payload[i], HEX) + " ";
                     }
-                    area.addLine(payloadStr);
+                    area.addUiLine(payloadStr);
                     area.scrollDown();
                     area.draw();
                     Serial.println(payloadStr);
@@ -1393,7 +1397,7 @@ void Pn532ble::ntagEmulationMode() {
                         uriMessageStr += String(uriMessage[i], HEX) + " ";
                     }
 
-                    area.addLine(uriMessageStr);
+                    area.addUiLine(uriMessageStr);
                     area.scrollDown();
                     area.draw();
                     Serial.println(uriMessageStr);
@@ -1402,28 +1406,28 @@ void Pn532ble::ntagEmulationMode() {
                         wbuf.push_back(uriMessage.size() & 0xFF);
                         wbuf.push_back(ApduCommand::R_APDU_SW1_COMMAND_COMPLETE);
                         wbuf.push_back(ApduCommand::R_APDU_SW2_COMMAND_COMPLETE);
-                        area.addLine("Set NDEF data length");
+                        area.addUiLine("Set NDEF data length");
                         area.scrollDown();
                         area.draw();
                     } else {
                         wbuf.insert(wbuf.end(), uriMessage.begin(), uriMessage.end());
                         wbuf.push_back(ApduCommand::R_APDU_SW1_COMMAND_COMPLETE);
                         wbuf.push_back(ApduCommand::R_APDU_SW2_COMMAND_COMPLETE);
-                        area.addLine("Set NDEF Data");
+                        area.addUiLine("Set NDEF Data");
                         area.scrollDown();
                         area.draw();
                     }
                 }
             }
         } else if (ins == ApduCommand::ISO7816_UPDATE_BINARY) {
-            area.addLine("Reader: Update Binary");
+            area.addUiLine("Reader: Update Binary");
             area.scrollDown();
             area.draw();
             wbuf = {
                 ApduCommand::R_APDU_SW1_FUNCTION_NOT_SUPPORTED, ApduCommand::R_APDU_SW2_FUNCTION_NOT_SUPPORTED
             };
         } else {
-            area.addLine("Unknown Command");
+            area.addUiLine("Unknown Command");
             area.scrollDown();
             area.draw();
             wbuf = {};

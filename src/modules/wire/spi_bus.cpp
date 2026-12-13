@@ -153,10 +153,10 @@ static void spi_console() {
         BORDER_PAD_X, tft.getCursorY()
     );
 
-    const int16_t areaY = tft.getCursorY() + LH + 2;
+    const int16_t areaY = tft.getCursorY() + 20;
     ScrollableTextArea area(FP, BORDER_PAD_X, areaY, tftWidth - 2 * BORDER_PAD_X,
                             tftHeight - BORDER_PAD_X - areaY, false, false);
-    area.addLine("OK = send HEX bytes");
+    area.addUiLine("OK = send HEX bytes");
     area.draw(true);
 
     while (!check(EscPress) && !returnToMenu) {
@@ -166,7 +166,8 @@ static void spi_console() {
             if (input != "\x1B" && !input.isEmpty()) {
                 area.addLine("TX " + input);
                 String response = wire_spi_transfer(input);
-                area.addLine(response.startsWith("ERR") ? response : "RX " + response);
+                if (response.startsWith("ERR: ")) area.addUiLine(response.substring(5));
+                else area.addLine("RX " + response);
                 area.scrollToLine(area.getMaxLines());
                 area.draw();
             }
@@ -194,7 +195,13 @@ void spi_bus_setup() {
                      return;
                  }
                  String result = wire_spi_flash_detect();
-                 if (result.startsWith("OK")) displayInfo(result, true);
+                 if (result.startsWith("OK")) {
+                     String detail = result.substring(3);
+                     if (detail.startsWith("Unknown")) detail = arTr("Unknown") + detail.substring(7);
+                     detail.replace(" ID:", " " + arTr("ID:"));
+                     detail.replace(" size:", " " + arTr("Size:"));
+                     displayInfo(detail, true);
+                 }
                  else displayError(result.substring(5), true);
              }},
             {String("Console"),            []() {

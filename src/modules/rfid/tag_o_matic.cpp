@@ -24,16 +24,17 @@
 namespace {
 void displaySmallErrorToast(const String &txt) {
     constexpr int textSize = FP;
-    int boxWidth = txt.length() * LW * textSize + 18;
+    String label = arTrMsg(txt);
+    int boxWidth = (arIsArabic(label) ? arTextWidth(label) : label.length() * LW * textSize) + 18;
     if (boxWidth > tftWidth - 20) boxWidth = tftWidth - 20;
-    int boxHeight = LH * textSize + 10;
+    int boxHeight = max(LH * textSize, AR_LINE_H) + 10;
     int boxX = (tftWidth - boxWidth) / 2;
     int boxY = tftHeight / 2 - boxHeight / 2;
 
     tft.fillRoundRect(boxX, boxY, boxWidth, boxHeight, 5, TFT_RED);
     tft.setTextColor(TFT_WHITE, TFT_RED);
     tft.setTextSize(textSize);
-    tft.drawCentreString(txt, tftWidth / 2, boxY + 5);
+    drawUiString(label, boxX + 5, boxY + 5, boxWidth - 10, 1);
 }
 } // namespace
 
@@ -170,7 +171,7 @@ void TagOMatic::set_state(RFID_State state) {
             break;
         case WRITE_MODE:
             if (!_rfid->pageReadSuccess) padprintln("[!] Data blocks are incomplete");
-            padprintln(String(_rfid->dataPages) + " pages of data to write");
+            padprintln(arFormat("%u pages of data to write", (unsigned)_rfid->dataPages));
             padprintln("");
             break;
         case WRITE_NDEF_MODE: _ndef_created = false; break;
@@ -194,7 +195,7 @@ void TagOMatic::set_state(RFID_State state) {
             }
             {
                 String caveat = _rfid->emulationCaveat();
-                if (caveat.length() > 0) padprintln("[!] " + caveat);
+                if (caveat.length() > 0) padprintln("[!] " + arTrMsg(caveat));
             }
             padprintln("Waiting for an NFC reader...");
             padprintln("Press [BACK] to stop.");
@@ -248,19 +249,19 @@ void TagOMatic::dump_card_details() {
         padprintln("Sys code: " + _rfid->printableUID.atqa);
     }
     if (_rfid->pageReadStatus != RFIDInterface::SUCCESS)
-        padprintln("[!] " + _rfid->statusMessage(_rfid->pageReadStatus));
+        padprintln("[!] " + arTrMsg(_rfid->statusMessage(_rfid->pageReadStatus)));
 }
 
 void TagOMatic::dump_check_details() {
     padprintln("Source UID: " + _sourceUID);
     padprintln("");
 
-    padprintln("UID: " + String(_sourceUID == _rfid->printableUID.uid ? "OK" : "NOT OK"));
-    padprintln("Data: " + String(_sourcePages == _rfid->strAllPages ? "OK" : "NOT OK"));
+    padprintln(arFormat("UID: %s", arTr(_sourceUID == _rfid->printableUID.uid ? "OK" : "NOT OK").c_str()));
+    padprintln(arFormat("Data: %s", arTr(_sourcePages == _rfid->strAllPages ? "OK" : "NOT OK").c_str()));
     padprintln("");
 
     if (_rfid->pageReadStatus != RFIDInterface::SUCCESS)
-        padprintln("[!] " + _rfid->statusMessage(_rfid->pageReadStatus));
+        padprintln("[!] " + arTrMsg(_rfid->statusMessage(_rfid->pageReadStatus)));
 }
 
 void TagOMatic::dump_ndef_details() {
@@ -419,7 +420,7 @@ void TagOMatic::emulate_ndef_data() {
         display_banner();
         dump_ndef_details();
         String caveat = _rfid->emulationCaveat();
-        if (caveat.length() > 0) padprintln("[!] " + caveat);
+        if (caveat.length() > 0) padprintln("[!] " + arTrMsg(caveat));
         padprintln("Waiting for an NFC reader...");
         padprintln("Press [BACK] to stop.");
         padprintln("");

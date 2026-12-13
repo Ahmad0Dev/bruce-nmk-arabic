@@ -15,6 +15,7 @@ Thanks to @bmorcelli for his help doing a better code.
 #include "core/mykeyboard.h"
 #include "core/sd_functions.h"
 #include "core/wifi/wifi_common.h"
+#include "../wifi/sniffer.h"
 #include "spam.h"
 #include "ui.h"
 
@@ -29,6 +30,58 @@ const char *faces[30]; // Increase size if needed
 const char *names[30]; // Increase size if needed
 int num_faces = 0;
 int num_names = 0;
+static char *ownedFaces[30] = {};
+static char *ownedNames[30] = {};
+static TaskHandle_t beaconTaskHandle = nullptr;
+static portMUX_TYPE beaconTaskMutex = portMUX_INITIALIZER_UNLOCKED;
+static bool beaconTaskActive = false;
+static bool pwnWifiStarted = false;
+static wifi_mode_t pwnWifiModeBefore = WIFI_MODE_NULL;
+static bool pwnWifiConnectedBefore = false;
+
+static bool beaconTaskIsRunning() {
+    portENTER_CRITICAL(&beaconTaskMutex);
+    const bool running = beaconTaskActive;
+    portEXIT_CRITICAL(&beaconTaskMutex);
+    return running;
+}
+
+static void releasePwnList(const char **items, char **owned, int &count) {
+    for (int i = 0; i < 30; ++i) {
+        free(owned[i]);
+        owned[i] = nullptr;
+        items[i] = nullptr;
+    }
+    count = 0;
+}
+
+static void releasePwnConfig() {
+    releasePwnList(faces, ownedFaces, num_faces);
+    releasePwnList(names, ownedNames, num_names);
+}
+
+static bool loadPwnList(const String &csv, const char **items, char **owned, int &count) {
+    releasePwnList(items, owned, count);
+    if (csv.length() == 0) return false;
+    int start = 0;
+    while (true) {
+        if (count >= 30) {
+            releasePwnList(items, owned, count);
+            return false;
+        }
+        const int end = csv.indexOf(',', start);
+        const String item = end < 0 ? csv.substring(start) : csv.substring(start, end);
+        char *copy = strdup(item.c_str());
+        if (!copy) {
+            releasePwnList(items, owned, count);
+            return false;
+        }
+        items[count] = owned[count] = copy;
+        ++count;
+        if (end < 0) return true;
+        start = end + 1;
+    }
+}
 
 // External variable for all channels toggle
 extern bool use_all_channels;
@@ -141,15 +194,16 @@ void beacon_task(void *pvParameters) {
         if (dos_pwnd) {
             // Send PWND beacons
             for (int ch = 0; ch < num_channels; ++ch) {
-                if (stop_beacon) { break; }
+                if (stop_beacon || !spamRunning) { break; }
                 send_pwnagotchi_beacon(channels[ch], pwnd_faces[0], pwnd_names[0]);
                 vTaskDelay(200 / portTICK_PERIOD_MS); // Wait 200 ms
             }
         } else {
             // Send regular beacons
             for (int i = 0; i < num_faces; ++i) {
+                if (stop_beacon || !spamRunning) { break; }
                 for (int ch = 0; ch < num_channels; ++ch) {
-                    if (stop_beacon) { break; }
+                    if (stop_beacon || !spamRunning) { break; }
                     send_pwnagotchi_beacon(channels[ch], faces[i], names[i % num_names]);
                     vTaskDelay(200 / portTICK_PERIOD_MS); // Wait 200 ms
                 }
@@ -157,18 +211,19 @@ void beacon_task(void *pvParameters) {
         }
     }
 
+    // No resource access is allowed after acknowledging completion.
+    portENTER_CRITICAL(&beaconTaskMutex);
+    beaconTaskHandle = nullptr;
+    beaconTaskActive = false;
+    portEXIT_CRITICAL(&beaconTaskMutex);
     vTaskDelete(NULL);
 }
 
 void displaySpamStatus() {
     tft.fillScreen(bruceConfig.bgColor);
-    drawTopCanvas();
-    drawBottomCanvas();
-    tft.fillRect(0, 20, tftWidth, tftHeight - 40, bruceConfig.bgColor);
     tft.setTextSize(FP);
-    tft.setCursor(0, 20);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.println("PwnGrid Spam Running...");
+    drawUiString("PwnGrid Spam Running...", 4, 5, tftWidth - 8, 1);
 
 #if defined(HAS_TOUCH)
     TouchFooter();
@@ -210,28 +265,19 @@ void displaySpamStatus() {
             num_channels = sizeof(channels_primary) / sizeof(channels_primary[0]);
         }
 
-        // Update and display current face, name, and channel
-        tft.setCursor(45, 45);
-        tft.printf("Flood:%s", change_identity ? "1" : "0");
-        tft.setCursor(125, 45);
-        tft.printf("DoScreen:%s", dos_pwnd ? "1" : "0");
-
-        if (!dos_pwnd) {
-            tft.setCursor(0, 50);
-            tft.printf("Face: \n%s                                              ", faces[current_face_index]);
-            tft.setCursor(0, 80);
-            tft.printf(
-                "Name:                  \n%s                                              ",
-                names[current_name_index]
-            );
-        } else {
-            tft.setCursor(0, 50);
-            tft.printf("Face:\nNOPWND!■■■■■■■■■■■■■■■■■");
-            tft.setCursor(0, 80);
-            tft.printf("Name:\n■■■■■■■■■■■■■■■■■■■■■■");
-        }
-        tft.setCursor(0, 110);
-        tft.printf("Channel: %d  ", channels[current_channel_index]);
+        // UI descriptions translate; beacon names and ASCII faces remain unchanged.
+        tft.fillRect(4, 30, tftWidth - 8, tftHeight - 34, bruceConfig.bgColor);
+        tft.setTextSize(FP);
+        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+        drawUiString(arFormat("Flood: %s | DoScreen: %s", arTr(change_identity ? "ON" : "OFF").c_str(),
+                              arTr(dos_pwnd ? "ON" : "OFF").c_str()), 4, 30, tftWidth - 8, 1);
+        drawUiString("Face:", 4, 54, 70, 2);
+        tft.drawString(dos_pwnd ? "NOPWND!■■■■■■■■■■■■■■■■■" : faces[current_face_index], 78, 54, 1);
+        drawUiString("Name:", 4, 78, 70, 2);
+        tft.drawString(dos_pwnd ? "■■■■■■■■■■■■■■■■■■■■■■" : names[current_name_index], 78, 78, 1);
+        drawUiString(arFormat("Channel: %d", channels[current_channel_index]), 4, 102, tftWidth - 8, 1);
+        drawUiString(arFormat("Channel %02d | Handshakes %d", ch, num_HS), 4, 124, tftWidth - 8, 1);
+        drawUiString("NOT AI", 4, 146, tftWidth - 8, 1);
 
         // Update indices for next display
         current_face_index = (current_face_index + 1) % num_faces;
@@ -241,15 +287,13 @@ void displaySpamStatus() {
         vTaskDelay(200 / portTICK_RATE_MS);
         ; // Update the display every 200 ms
     }
-    displayWarning("Stopping.."); // Wait for 1 second for the beacon_task to stop running
-    vTaskDelay(1000 / portTICK_PERIOD_MS);
+    displayWarning("Stopping..");
 }
 
 void loadFacesAndNames() {
     String filepath = "";
     FS *fs = nullptr;
-    num_faces = 0;
-    num_names = 0;
+    releasePwnConfig();
     bool look_for_file = false;
     options = {
         {"Default faces", [&]() { look_for_file = false; }},
@@ -270,9 +314,11 @@ void loadFacesAndNames() {
     }
     if (look_for_file) { loopOptions(options); }
 
-    if (look_for_file == false) {
+    if (look_for_file && !fs) return; // storage menu cancelled; do not start with defaults
+    if (!look_for_file || !fs) {
     Default: // This is default pwngrid faces to spam, removing the necessity to have a configuration file
              // previously saved
+        releasePwnConfig();
         int i = 0;
         faces[i++] = "  ><Ô>";
         faces[i++] = "<Ô><  ";
@@ -314,11 +360,12 @@ void loadFacesAndNames() {
     } else {
 
         filepath = loopSD(*fs, true, "txt");
+        if (filepath.isEmpty()) return; // file picker cancelled
         File file;
         file = (*fs).open(filepath, FILE_READ);
         if (!file) {
             Serial.println("Failed to open pwngrid file for reading");
-            return;
+            goto Default;
         }
 
         while (file.available()) {
@@ -328,28 +375,18 @@ void loadFacesAndNames() {
                 faces_line.replace("\"", "");    // Remove quotes
                 faces_line.trim();               // Remove leading/trailing whitespace
                 faces_line.replace("\\n", "\n"); // Handle newline characters
-                int start = 0;
-                int end = faces_line.indexOf(',', start);
-                num_faces = 0;
-                while (end != -1) {
-                    faces[num_faces++] = strdup(faces_line.substring(start, end).c_str());
-                    start = end + 1;
-                    end = faces_line.indexOf(',', start);
+                if (!loadPwnList(faces_line, faces, ownedFaces, num_faces)) {
+                    file.close();
+                    goto Default;
                 }
-                faces[num_faces++] = strdup(faces_line.substring(start).c_str());
             } else if (line.startsWith("names=")) {
                 String names_line = line.substring(6);
                 names_line.replace("\"", ""); // Remove quotes
                 names_line.trim();            // Remove leading/trailing whitespace
-                int start = 0;
-                int end = names_line.indexOf(',', start);
-                num_names = 0;
-                while (end != -1) {
-                    names[num_names++] = strdup(names_line.substring(start, end).c_str());
-                    start = end + 1;
-                    end = names_line.indexOf(',', start);
+                if (!loadPwnList(names_line, names, ownedNames, num_names)) {
+                    file.close();
+                    goto Default;
                 }
-                names[num_names++] = strdup(names_line.substring(start).c_str());
             }
         }
         file.close();
@@ -366,21 +403,35 @@ void loadFacesAndNames() {
     }
 }
 
-void send_pwnagotchi_beacon_main() {
-    // Initialiser NVS
-    esp_err_t ret = nvs_flash_init();
-    if (ret == ESP_ERR_NVS_NO_FREE_PAGES || ret == ESP_ERR_NVS_NEW_VERSION_FOUND) {
-        ESP_ERROR_CHECK(nvs_flash_erase());
-        ret = nvs_flash_init();
+static bool stopBeaconTask() {
+    spamRunning = false;
+    stop_beacon = true;
+    const uint32_t started = millis();
+    while (beaconTaskIsRunning()) {
+        if (millis() - started >= 5000) return false;
+        vTaskDelay(pdMS_TO_TICKS(10));
     }
-    ESP_ERROR_CHECK(ret);
+    return true;
+}
 
-    // Initialiser la configuration Wi-Fi
-    wifi_init_config_t cfg = WIFI_INIT_CONFIG_DEFAULT();
-    ESP_ERROR_CHECK(esp_wifi_init(&cfg));
-    ESP_ERROR_CHECK(esp_wifi_set_storage(WIFI_STORAGE_RAM));
-    ESP_ERROR_CHECK(esp_wifi_set_mode(WIFI_MODE_AP));
-    ESP_ERROR_CHECK(esp_wifi_start());
+static bool finishPwnSession() {
+    if (!stopBeaconTask()) return false;
+    releasePwnConfig();
+    if (pwnWifiStarted) {
+        if (pwnWifiModeBefore == WIFI_MODE_NULL) wifiDisconnect();
+        else if (WiFi.getMode() != pwnWifiModeBefore) WiFi.mode(pwnWifiModeBefore);
+        wifiConnected = pwnWifiConnectedBefore;
+        pwnWifiStarted = false;
+    }
+    return true;
+}
+
+void send_pwnagotchi_beacon_main() {
+    // A delayed worker retains its buffers and radio until it acknowledges stop.
+    if (!finishPwnSession()) {
+        displayError("الأداة السابقة لم تتوقف بعد", true);
+        return;
+    }
 
     // Load faces and names from the file
     loadFacesAndNames();
@@ -389,19 +440,44 @@ void send_pwnagotchi_beacon_main() {
     if (num_faces == 0 or num_names == 0) {
         displayTextLine("No config file");
         vTaskDelay(1000 / portTICK_RATE_MS);
+        finishPwnSession();
         return;
     }
 
+    pwnWifiModeBefore = WiFi.getMode();
+    pwnWifiConnectedBefore = wifiConnected;
+    if (!WiFi.mode(static_cast<wifi_mode_t>(pwnWifiModeBefore | WIFI_MODE_AP))) {
+        WiFi.mode(pwnWifiModeBefore);
+        wifiConnected = pwnWifiConnectedBefore;
+        releasePwnConfig();
+        displayError("فشل تشغيل واي فاي", true);
+        return;
+    }
+    pwnWifiStarted = true;
+
     // Set the spamRunning flag to true
     spamRunning = true;
+    stop_beacon = false;
 
     // Clear screen
     tft.fillRect(0, 20, tftWidth, tftHeight - 40, bruceConfig.bgColor);
 
     // Créer la tâche beacon
-    xTaskCreate(&beacon_task, "beacon_task", 4096, NULL, 5, NULL);
+    portENTER_CRITICAL(&beaconTaskMutex);
+    beaconTaskActive = true;
+    portEXIT_CRITICAL(&beaconTaskMutex);
+    if (xTaskCreate(&beacon_task, "beacon_task", 4096, NULL, 5, &beaconTaskHandle) != pdPASS) {
+        portENTER_CRITICAL(&beaconTaskMutex);
+        beaconTaskActive = false;
+        beaconTaskHandle = nullptr;
+        portEXIT_CRITICAL(&beaconTaskMutex);
+        finishPwnSession();
+        displayError("تعذر بدء الأداة؛ RAM غير كافية", true);
+        return;
+    }
 
     // Display the spam status and wait for user input
     displaySpamStatus();
+    if (!finishPwnSession()) displayError("الأداة السابقة لم تتوقف بعد", true);
 }
 #endif

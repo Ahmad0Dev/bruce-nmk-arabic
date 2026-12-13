@@ -607,10 +607,10 @@ private:
         tft.setTextSize(2);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         tft.setCursor(6, 94);
-        tft.print("Confirm now");
+        uiPrint("Confirm now");
         tft.setTextSize(1);
         tft.setCursor(6, 118);
-        tft.print("Press center button");
+        uiPrint("Press center button");
 
         auto isSelectPressedRaw = []() -> bool {
             bool pressed = false;
@@ -1716,9 +1716,9 @@ U2fHidDevice &u2fDevice() {
 
 namespace {
 const int u2fTitleY = BORDER_PAD_X;
-const int u2fBodyStartY = u2fTitleY + LH * FM + 12;
-const int u2fLineStep = LH * FP + 6;
-const int u2fRuntimeY = u2fBodyStartY + 3 * u2fLineStep + 6;
+const int u2fBodyStartY = 32;
+const int u2fLineStep = 20;
+const int u2fRuntimeY = 96;
 } // namespace
 
 void drawU2fStatusScreen() {
@@ -1730,25 +1730,21 @@ void drawU2fStatusScreen() {
 
     tft.setTextSize(FP);
     tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE + 1, u2fBodyStartY);
-    tft.print("Ready for registration/login");
+    uiPrint("Ready for registration/login");
     tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE + 1, u2fBodyStartY + u2fLineStep);
-    tft.print("Press center when prompted");
+    uiPrint("Press center when prompted");
     tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE + 1, u2fBodyStartY + 2 * u2fLineStep);
-    tft.print("ESC: Back");
+    uiPrint("ESC: Back");
 }
 
 void updateU2fRuntimeInfo(const U2fHidDevice &device) {
     tft.fillRect(0, u2fRuntimeY, tftWidth, tftHeight - u2fRuntimeY, bruceConfig.bgColor);
-    tft.setTextSize(FM);
-    tft.setCursor(BORDER_OFFSET_FROM_SCREEN_EDGE + 1, u2fRuntimeY + BORDER_PAD_X);
-    tft.print(device.waitingForPresence() ? "Confirm now" : "Waiting...");
     tft.setTextSize(1);
-    tft.setCursor(6, 124);
-    tft.print("RX: "); tft.print(device.rxPackets());
-    tft.print(" TX: "); tft.print(device.txPackets());
-    tft.setCursor(6, 138);
-    tft.print("TX errors: "); tft.print(device.txFailures());
-    tft.setTextSize(FP);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    drawUiString(device.waitingForPresence() ? "Confirm now" : "Waiting...", 6, 96, tftWidth - 12, 1);
+    drawUiString(arFormat("RX: %lu | TX: %lu", (unsigned long)device.rxPackets(), (unsigned long)device.txPackets()),
+                 6, 118, tftWidth - 12, 1);
+    drawUiString(arFormat("TX errors: %lu", (unsigned long)device.txFailures()), 6, 140, tftWidth - 12, 1);
 }
 
 } // namespace

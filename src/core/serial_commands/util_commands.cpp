@@ -9,6 +9,13 @@
 #include <globals.h>
 #include <memory>
 #include <Preferences.h>
+#include <esp_heap_caps.h>
+#if defined(CONFIG_BT_ENABLED)
+#include <esp_bt.h>
+#endif
+#if defined(CONFIG_BT_NIMBLE_ENABLED)
+#include <NimBLEDevice.h>
+#endif
 
 uint32_t uptimeCallback(cmd *c) {
     // https://github.com/espressif/arduino-esp32/blob/66c9c0b1a6a36b85d27cdac0fb52098368de1a09/libraries/WebServer/examples/AdvancedWebServer/AdvancedWebServer.ino#L64
@@ -111,6 +118,16 @@ uint32_t freeCallback(cmd *c) {
     serialDevice->println(ESP.getHeapSize());
     serialDevice->print("Free heap: ");
     serialDevice->println(ESP.getFreeHeap());
+    serialDevice->print("Largest DMA block: ");
+    serialDevice->println(static_cast<unsigned long>(heap_caps_get_largest_free_block(MALLOC_CAP_DMA)));
+#if defined(CONFIG_BT_ENABLED)
+    serialDevice->print("BLE controller state: ");
+    serialDevice->println(static_cast<int>(esp_bt_controller_get_status()));
+#endif
+#if defined(CONFIG_BT_NIMBLE_ENABLED)
+    serialDevice->print("BLE host initialized: ");
+    serialDevice->println(NimBLEDevice::isInitialized() ? 1 : 0);
+#endif
 
     if (psramFound()) {
         serialDevice->print("Total PSRAM: ");

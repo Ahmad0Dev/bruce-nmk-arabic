@@ -50,7 +50,8 @@ private:
     void printUid(const char *protocol, const char *uid);
     void setReaderMode();
     bool enableBleDataTransfer();
-    bool disableBleDataTransfer();
+    bool disableBleDataTransfer(bool showStatus = true);
+    bool _bleOwned = false;
     bool enableUdpDataTransfer();
     bool disableUdpDataTransfer();
     bool enableTcpDataTransfer();

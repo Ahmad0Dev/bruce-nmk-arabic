@@ -278,9 +278,7 @@ void boot_screen() {
     tft.setTextSize(FP);
     tft.drawCentreString(BRUCE_VERSION, tftWidth / 2, 25, 1);
     tft.setTextSize(FM);
-    tft.drawCentreString(
-        "PREDATORY FIRMWARE", tftWidth / 2, tftHeight + 2, 1
-    ); // will draw outside the screen on non touch devices
+    drawUiString("PREDATORY FIRMWARE", 0, tftHeight + 2, tftWidth, 1); // will draw outside the screen on non touch devices
 }
 
 /*********************************************************************
@@ -494,7 +492,7 @@ void setup() {
     tft.fillScreen(TFT_BLACK);
     // bruceConfig is not read yet.. just to show something on screen due to long boot time
     tft.setTextColor(TFT_PURPLE, TFT_BLACK);
-    tft.drawCentreString("Booting", tft.width() / 2, tft.height() / 2, 1);
+    drawUiString("Booting", 0, tft.height() / 2, tft.width(), 1);
     RAM_LOG("first-display-elem"); // first element drawn on screen
 
     _pre_storage_gpio();

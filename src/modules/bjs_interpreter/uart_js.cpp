@@ -14,6 +14,11 @@ bool requireUart(JSContext *ctx) {
 }
 } // namespace
 
+void uart_js_release() {
+    if (uartReady) Serial1.end();
+    uartReady = false;
+}
+
 JSValue native_uart_begin(JSContext *ctx, JSValue *, int argc, JSValue *argv) {
     if (argc < 3 || !JS_IsNumber(ctx, argv[0]) || !JS_IsNumber(ctx, argv[1]) ||
         !JS_IsNumber(ctx, argv[2])) {
@@ -29,10 +34,15 @@ JSValue native_uart_begin(JSContext *ctx, JSValue *, int argc, JSValue *argv) {
     if (baud < 300 || baud > 5000000) return JS_ThrowRangeError(ctx, "uart.begin: baud must be 300..5000000");
     if (rxPin < 0 || txPin < 0) return JS_ThrowRangeError(ctx, "uart.begin: pins must be >= 0");
 
-    if (uartReady) Serial1.end();
+    if (!uartReady && Serial1) return JS_ThrowInternalError(ctx, "uart is in use by another tool");
+    uart_js_release();
     Serial1.setRxBufferSize(1024);
     Serial1.begin(baud, SERIAL_8N1, rxPin, txPin);
-    uartReady = true;
+    uartReady = static_cast<bool>(Serial1);
+    if (!uartReady) {
+        Serial1.end(); // release a partially initialized driver owned by this begin()
+        return JS_ThrowInternalError(ctx, "Failed to initialize uart");
+    }
     return JS_NewBool(true);
 }
 
@@ -108,8 +118,7 @@ JSValue native_uart_flush(JSContext *ctx, JSValue *, int, JSValue *) {
 }
 
 JSValue native_uart_end(JSContext *, JSValue *, int, JSValue *) {
-    if (uartReady) Serial1.end();
-    uartReady = false;
+    uart_js_release();
     return JS_UNDEFINED;
 }
 

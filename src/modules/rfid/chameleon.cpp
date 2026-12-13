@@ -33,6 +33,10 @@ void Chameleon::setup() {
 }
 
 bool Chameleon::connect() {
+    if (!_bleSession.acquire()) {
+        displayError("Failed to init BLE", true);
+        return false;
+    }
     displayInfo("Turn on Chameleon device", true);
 
     displayBanner();

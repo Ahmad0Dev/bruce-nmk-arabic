@@ -24,6 +24,10 @@ void Amiibo::setup() {
 }
 
 bool Amiibo::connect() {
+    if (!_bleSession.acquire()) {
+        displayError("Failed to init BLE", true);
+        return false;
+    }
     displayInfo("Turn on Amiibolink device", true);
 
     displayBanner();

@@ -5,6 +5,7 @@
 #include "helpers_js.h"
 #include "stdio.h"
 #include "user_classes_js.h"
+#include <new>
 
 JSValue native_color(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
     int r = 0, g = 0, b = 0;
@@ -90,8 +91,8 @@ JSValue native_setTextSize(JSContext *ctx, JSValue *this_val, int argc, JSValue 
 }
 
 JSValue native_setTextAlign(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
-    uint8_t align = 0;
-    uint8_t baseline = 0;
+    int align = 0;
+    int baseline = 0;
     if (argc > 0) {
         if (JS_IsString(ctx, argv[0])) {
             JSCStringBuf sb;
@@ -102,7 +103,7 @@ JSValue native_setTextAlign(JSContext *ctx, JSValue *this_val, int argc, JSValue
                 else if (s[0] == 'r') align = 2;
             }
         } else if (JS_IsNumber(ctx, argv[0])) {
-            JS_ToInt32(ctx, (int *)&align, argv[0]);
+            if (JS_ToInt32(ctx, &align, argv[0]) < 0) return JS_EXCEPTION;
         }
     }
     if (argc > 1) {
@@ -116,10 +117,13 @@ JSValue native_setTextAlign(JSContext *ctx, JSValue *this_val, int argc, JSValue
                 else if (s[0] == 'a') baseline = 3;
             }
         } else if (JS_IsNumber(ctx, argv[1])) {
-            JS_ToInt32(ctx, (int *)&baseline, argv[1]);
+            if (JS_ToInt32(ctx, &baseline, argv[1]) < 0) return JS_EXCEPTION;
         }
     }
 
+    if (align < 0 || align > 2 || baseline < 0 || baseline > 3) {
+        return JS_ThrowRangeError(ctx, "Text alignment must be 0..2 and baseline 0..3");
+    }
     DisplayTarget target = get_display_target(ctx, this_val);
     if (target.isSprite) target.sprite->setTextDatum(align + baseline * 3);
     else target.display->setTextDatum(align + baseline * 3);
@@ -704,7 +708,8 @@ JSValue native_gifClose(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
 JSValue native_gifOpen(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv) {
 #if !defined(LITE_VERSION)
     FileParamsJS file = js_get_path_from_params(ctx, argv, true, true);
-    Gif *gif = new Gif();
+    Gif *gif = new (std::nothrow) Gif();
+    if (!gif) return JS_ThrowOutOfMemory(ctx);
     bool success = gif->openGIF(file.fs, file.path.c_str());
     if (success) {
         JSValue obj = JS_NewObjectClassUser(ctx, JS_CLASS_GIF);
@@ -722,6 +727,7 @@ JSValue native_gifOpen(JSContext *ctx, JSValue *this_val, int argc, JSValue *arg
 
         return obj;
     }
+    delete gif;
 #endif
     return JS_ThrowTypeError(ctx, "Failed to open GIF file");
 }
@@ -765,21 +771,33 @@ JSValue native_createSprite(JSContext *ctx, JSValue *this_val, int argc, JSValue
     if (!d) return JS_ThrowOutOfMemory(ctx);
 
 #if defined(BOARD_HAS_PSRAM)
-    int16_t width = tft.width();
-    int16_t height = tft.height();
-    uint8_t colorDepth = 16;
+    int width = tft.width();
+    int height = tft.height();
+    int colorDepth = 16;
     uint8_t frames = 1;
-    if (argc > 0 && JS_IsNumber(ctx, argv[0])) JS_ToInt32(ctx, (int *)&width, argv[0]);
-    if (argc > 1 && JS_IsNumber(ctx, argv[1])) JS_ToInt32(ctx, (int *)&height, argv[1]);
-    if (argc > 2 && JS_IsNumber(ctx, argv[2])) JS_ToInt32(ctx, (int *)&colorDepth, argv[2]);
+    if ((argc > 0 && JS_IsNumber(ctx, argv[0]) && JS_ToInt32(ctx, &width, argv[0]) < 0) ||
+        (argc > 1 && JS_IsNumber(ctx, argv[1]) && JS_ToInt32(ctx, &height, argv[1]) < 0) ||
+        (argc > 2 && JS_IsNumber(ctx, argv[2]) && JS_ToInt32(ctx, &colorDepth, argv[2]) < 0)) {
+        free(d);
+        return JS_EXCEPTION;
+    }
+    if (width < 1 || width > INT16_MAX || height < 1 || height > INT16_MAX ||
+        (colorDepth != 1 && colorDepth != 4 && colorDepth != 8 && colorDepth != 16)) {
+        free(d);
+        return JS_ThrowRangeError(ctx, "Invalid sprite dimensions or color depth");
+    }
 
-    d->sprite = new tft_sprite(static_cast<tft_display *>(&tft));
+    d->sprite = new (std::nothrow) tft_sprite(static_cast<tft_display *>(&tft));
     if (!d->sprite) {
         free(d);
         return JS_ThrowOutOfMemory(ctx);
     }
     d->sprite->setColorDepth(colorDepth);
-    d->sprite->createSprite(width, height, frames);
+    if (!d->sprite->createSprite(width, height, frames)) {
+        delete d->sprite;
+        free(d);
+        return JS_ThrowOutOfMemory(ctx);
+    }
 #else
     // No PSRAM: create a dummy sprite object that draws directly on the global tft display
     d->sprite = NULL;

@@ -46,7 +46,9 @@ MainMenu::~MainMenu() {}
 
 void MainMenu::begin(void) {
     returnToMenu = false;
-    options = {};
+    // Previous tools can leave a much larger menu allocation behind.
+    std::vector<Option>().swap(options);
+    options.reserve(_totalItems);
 
     bool gridStyle = bruceConfig.mainMenuStyle == MAIN_MENU_GRID;
 

@@ -32,11 +32,24 @@ static const uint32_t TONE_SAMPLE_RATE = 8000;
 static const int TONE_DMA_BUFFERS = 3;
 static const int TONE_DMA_FRAMES = 80;
 
+// ID3 filters borrow their input; their destructor does not delete the FS
+// source. Keep both pointers until the decoder has stopped, then release once.
+static void releaseAudioSources(AudioFileSource *&source, AudioFileSource *&sourceRoot) {
+    if (source) source->close();
+    if (source && source != sourceRoot) delete source;
+    source = nullptr;
+    if (sourceRoot) {
+        delete sourceRoot;
+        sourceRoot = nullptr;
+    }
+}
+
 // ===== ASYNC PLAYBACK STATE =====
 struct AudioPlayerState {
     // Playback objects
     AudioGenerator *generator;
     AudioFileSource *source;
+    AudioFileSource *sourceRoot;
     AudioOutputI2S *output;
 
     // State management
@@ -63,7 +76,7 @@ struct AudioPlayerState {
     SemaphoreHandle_t mutex;
 
     AudioPlayerState()
-        : generator(nullptr), source(nullptr), output(nullptr), state(PLAYBACK_IDLE), mode(PLAYBACK_BLOCKING),
+        : generator(nullptr), source(nullptr), sourceRoot(nullptr), output(nullptr), state(PLAYBACK_IDLE), mode(PLAYBACK_BLOCKING),
           currentFile(""), stopRequested(false), pauseRequested(false), volumeChanged(false), newVolume(0),
           currentGain(1.0f), startTime(0), pausedTime(0), totalPausedDuration(0), taskHandle(nullptr),
           mutex(nullptr) {
@@ -74,11 +87,8 @@ struct AudioPlayerState {
         // Ensure task is stopped before destruction
         if (taskHandle != nullptr) {
             stopRequested = true;
-            // Wait with timeout
-            for (int i = 0; i < 200; i++) { // 2 seconds max
-                if (taskHandle == nullptr) break;
-                vTaskDelay(pdMS_TO_TICKS(10));
-            }
+            // Destroying the shared owner cannot race a still-running worker.
+            while (taskHandle != nullptr) { vTaskDelay(pdMS_TO_TICKS(10)); }
         }
 
         cleanup();
@@ -95,11 +105,7 @@ struct AudioPlayerState {
             delete generator;
             generator = nullptr;
         }
-        if (source) {
-            source->close();
-            delete source;
-            source = nullptr;
-        }
+        releaseAudioSources(source, sourceRoot);
         if (output) {
             output->stop();
             delete output;
@@ -270,8 +276,10 @@ static void audioPlaybackTask(void *parameter) {
     // Cleanup after playback
     Serial.println("Audio playback task ending");
 
-    // Use timeout on lock to prevent deadlock
-    if (player->lock(pdMS_TO_TICKS(1000))) {
+    // The worker remains the owner until cleanup finishes. A temporarily busy
+    // mutex must not turn into an abandoned allocation or a false completion.
+    while (!player->lock(pdMS_TO_TICKS(1000))) { vTaskDelay(pdMS_TO_TICKS(1)); }
+    {
         player->state = PLAYBACK_STOPPING;
 
         if (player->output) player->output->stop();
@@ -280,18 +288,13 @@ static void audioPlaybackTask(void *parameter) {
         player->cleanup();
         player->state = PLAYBACK_IDLE;
         player->currentFile = "";
+        _setup_codec_speaker(false);
 
         // Clear task handle BEFORE unlocking
         player->taskHandle = nullptr;
 
         player->unlock();
-    } else {
-        // Couldn't acquire lock - force cleanup anyway
-        Serial.println("WARNING: Force cleanup without lock");
-        player->taskHandle = nullptr;
     }
-
-    _setup_codec_speaker(false);
 
     // Delete task (must be last operation)
     vTaskDelete(NULL);
@@ -304,7 +307,7 @@ bool stopAudioPlayback() {
     if (!g_audioPlayer) return false;
 
     // Quick check without lock
-    if (g_audioPlayer->state == PLAYBACK_IDLE) { return false; }
+    if (g_audioPlayer->state == PLAYBACK_IDLE && g_audioPlayer->taskHandle == nullptr) { return false; }
 
     // Signal stop
     g_audioPlayer->stopRequested = true;
@@ -315,17 +318,22 @@ bool stopAudioPlayback() {
         vTaskDelay(pdMS_TO_TICKS(10));
     }
 
-    // Force cleanup if timeout
+    // The decoder may still be inside loop(). Do not delete its objects from a
+    // second task. Retain ownership and report failure until the worker acks.
     if (g_audioPlayer->taskHandle != nullptr) {
-        Serial.println("WARNING: Stop timeout - forcing cleanup");
-        if (g_audioPlayer->lock(pdMS_TO_TICKS(500))) {
-            g_audioPlayer->cleanup();
-            g_audioPlayer->state = PLAYBACK_IDLE;
-            g_audioPlayer->taskHandle = nullptr;
-            g_audioPlayer->unlock();
-        }
+        Serial.println("WARNING: Audio worker still stopping; resources retained");
+        return false;
     }
 
+    return g_audioPlayer->state == PLAYBACK_IDLE;
+}
+
+static bool prepareAudioPlayback() {
+    initAudioPlayer();
+    if (!g_audioPlayer) return false;
+    if (g_audioPlayer->taskHandle != nullptr || g_audioPlayer->state != PLAYBACK_IDLE) {
+        return stopAudioPlayback();
+    }
     return true;
 }
 
@@ -348,7 +356,8 @@ bool isAudioPlaying() {
     if (!g_audioPlayer) return false;
 
     PlaybackState state = g_audioPlayer->state;
-    return (state == PLAYBACK_PLAYING || state == PLAYBACK_PAUSED);
+    return g_audioPlayer->taskHandle != nullptr || state == PLAYBACK_PLAYING ||
+           state == PLAYBACK_PAUSED || state == PLAYBACK_STOPPING;
 }
 
 AudioPlaybackInfo getAudioPlaybackInfo() {
@@ -401,14 +410,17 @@ void setAudioPlaybackVolume(uint8_t volume) {
 
 // ===== HELPER: Start async playback task =====
 static bool startAsyncPlayback(
-    AudioGenerator *generator, AudioFileSource *source, AudioOutputI2S *output, const String &filename
+    AudioGenerator *generator, AudioFileSource *source, AudioOutputI2S *output, const String &filename,
+    AudioFileSource *sourceRoot = nullptr
 ) {
+    if (!sourceRoot) sourceRoot = source;
     initAudioPlayer();
 
-    if (!g_audioPlayer->lock(pdMS_TO_TICKS(1000))) {
+    if (!g_audioPlayer || !g_audioPlayer->lock(pdMS_TO_TICKS(1000))) {
         Serial.println("ERROR: Could not acquire lock for async playback");
+        if (generator && generator->isRunning()) generator->stop();
         delete generator;
-        delete source;
+        releaseAudioSources(source, sourceRoot);
         delete output;
         _setup_codec_speaker(false);
         return false;
@@ -417,6 +429,7 @@ static bool startAsyncPlayback(
     // Set up state
     g_audioPlayer->generator = generator;
     g_audioPlayer->source = source;
+    g_audioPlayer->sourceRoot = sourceRoot;
     g_audioPlayer->output = output;
     g_audioPlayer->state = PLAYBACK_PLAYING;
     g_audioPlayer->mode = PLAYBACK_ASYNC;
@@ -446,7 +459,8 @@ static bool startAsyncPlayback(
         Serial.println("ERROR: Failed to create playback task");
 
         // Cleanup on failure
-        if (g_audioPlayer->lock(pdMS_TO_TICKS(500))) {
+        while (!g_audioPlayer->lock(pdMS_TO_TICKS(500))) { vTaskDelay(pdMS_TO_TICKS(1)); }
+        {
             g_audioPlayer->cleanup();
             g_audioPlayer->state = PLAYBACK_IDLE;
             g_audioPlayer->taskHandle = nullptr;
@@ -468,11 +482,12 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
     if (!validateAudioFile(fs, filepath)) { return false; }
 
     // Stop any current playback
-    if (isAudioPlaying()) { stopAudioPlayback(); }
+    if (!prepareAudioPlayback()) return false;
 
     _setup_codec_speaker(true);
 
     AudioFileSource *source = new AudioFileSourceFS(*fs, filepath.c_str());
+    AudioFileSource *sourceRoot = source;
     if (!source) {
         Serial.println("ERROR: Failed to create audio source");
         _setup_codec_speaker(false);
@@ -481,7 +496,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
 
     AudioOutputI2S *audioout = createConfiguredAudioOutput();
     if (!audioout) {
-        delete source;
+        releaseAudioSources(source, sourceRoot);
         _setup_codec_speaker(false);
         return false;
     }
@@ -497,12 +512,20 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
     else if (filepath.endsWith(".flac")) generator = new AudioGeneratorFLAC();
     else if (filepath.endsWith(".mp3")) {
         generator = new AudioGeneratorMP3();
-        source = new AudioFileSourceID3(source);
+        AudioFileSource *taggedSource = new AudioFileSourceID3(sourceRoot);
+        if (!taggedSource) {
+            delete generator;
+            releaseAudioSources(source, sourceRoot);
+            delete audioout;
+            _setup_codec_speaker(false);
+            return false;
+        }
+        source = taggedSource;
     }
 
     if (!generator) {
         Serial.println("ERROR: Unsupported audio format");
-        delete source;
+        releaseAudioSources(source, sourceRoot);
         delete audioout;
         _setup_codec_speaker(false);
         return false;
@@ -511,7 +534,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
     if (!generator->begin(source, audioout)) {
         Serial.println("ERROR: Failed to begin audio playback");
         delete generator;
-        delete source;
+        releaseAudioSources(source, sourceRoot);
         delete audioout;
         _setup_codec_speaker(false);
         return false;
@@ -531,7 +554,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
         Serial.println("Stop audio");
 
         delete generator;
-        delete source;
+        releaseAudioSources(source, sourceRoot);
         delete audioout;
 
         _setup_codec_speaker(false);
@@ -540,7 +563,7 @@ bool playAudioFile(FS *fs, String filepath, PlaybackMode mode) {
 
     // === ASYNC MODE ===
     Serial.println("Start audio (async)");
-    return startAsyncPlayback(generator, source, audioout, filepath);
+    return startAsyncPlayback(generator, source, audioout, filepath, sourceRoot);
 }
 
 bool playAudioRTTTLString(String song, PlaybackMode mode) {
@@ -552,7 +575,7 @@ bool playAudioRTTTLString(String song, PlaybackMode mode) {
         return false;
     }
 
-    if (isAudioPlaying()) { stopAudioPlayback(); }
+    if (!prepareAudioPlayback()) return false;
 
     _setup_codec_speaker(true);
 
@@ -624,7 +647,7 @@ bool tts(String text, PlaybackMode mode) {
     if (mode == PLAYBACK_ASYNC) { Serial.println("WARNING: TTS doesn't support async mode, using blocking"); }
 
     // Stop any current playback
-    if (isAudioPlaying()) { stopAudioPlayback(); }
+    if (!prepareAudioPlayback()) return false;
 
     _setup_codec_speaker(true);
 
@@ -664,7 +687,7 @@ void playTone(unsigned int frequency, unsigned long duration, short waveType, Pl
     if (!bruceConfig.soundEnabled) return;
 
     // Stop any current playback
-    if (isAudioPlaying()) { stopAudioPlayback(); }
+    if (!prepareAudioPlayback()) return;
 
     _setup_codec_speaker(true);
 

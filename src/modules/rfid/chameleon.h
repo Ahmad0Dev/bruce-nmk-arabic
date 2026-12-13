@@ -9,6 +9,7 @@
 #ifndef __CHAMELEON_H__
 #define __CHAMELEON_H__
 #include <chameleonUltra.h>
+#include "rfid_ble_session.h"
 #include <set>
 
 class Chameleon {
@@ -67,7 +68,8 @@ public:
     bool connect();
 
 private:
-    ChameleonUltra chmUltra = ChameleonUltra(true);
+    RfidBleSession _bleSession;
+    ChameleonUltra chmUltra{true};
     ChameleonUltra::LfTag lfTagData;
     ChameleonUltra::HfTag hfTagData;
     AppMode currentMode;

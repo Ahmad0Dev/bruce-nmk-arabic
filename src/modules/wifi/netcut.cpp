@@ -583,7 +583,7 @@ static void _activeLoop() {
                     else trollOn++;
                 }
             }
-            const int _lh = (LH * FP + 2);
+            const int _lh = max(AR_LINE_H + 2, LH * FP + 2);
             tft.fillRect(6, tftHeight - 6 * _lh, tftWidth - 12, 6 * _lh - 6, bruceConfig.bgColor);
             tft.setTextSize(FP);
 
@@ -591,8 +591,7 @@ static void _activeLoop() {
             if (trollN > 0) {
                 tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
                 tft.drawString(
-                    "Troll: " + String(s_trollOfflineMs / 1000) + "s OFF / " +
-                        String(s_trollOnlineMs / 1000) + "s ON",
+                    arFormat("Troll: %lus OFF / %lus ON", s_trollOfflineMs / 1000, s_trollOnlineMs / 1000),
                     10,
                     tftHeight - 6 * _lh,
                     1
@@ -601,19 +600,19 @@ static void _activeLoop() {
 
             tft.setTextColor(TFT_RED, bruceConfig.bgColor);
             tft.drawString(
-                "CUT:" + String(cutN) + " Dev:" + String(s_deviceCount), 10, tftHeight - 5 * _lh, 1
+                arFormat("CUT:%d Dev:%d", cutN, s_deviceCount), 10, tftHeight - 5 * _lh, 1
             );
             tft.setTextColor(TFT_MAGENTA, bruceConfig.bgColor);
             tft.drawString(
-                "TRL:" + String(trollOff) + "off/" + String(trollOn) + "on", 10, tftHeight - 4 * _lh, 1
+                arFormat("TRL:%d off/%d on", trollOff, trollOn), 10, tftHeight - 4 * _lh, 1
             );
 
             // Draw SNIPER count
             for (int i = 0; i < s_deviceCount; i++) tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-            tft.drawString("Pkts:" + String(packetCount), 10, tftHeight - 3 * _lh, 1);
+            tft.drawString(arFormat("Pkts:%s", String(packetCount).c_str()), 10, tftHeight - 3 * _lh, 1);
 
             tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-            tft.drawString("Esc=Stop", 10, tftHeight - 2 * _lh, 1);
+            tft.drawString(arTr("Esc=Stop"), 10, tftHeight - 2 * _lh, 1);
         }
 
         vTaskDelay(pdMS_TO_TICKS(10));
@@ -643,7 +642,7 @@ static void _activeLoop() {
         }
     }
 
-    displaySuccess("Stopped. All " + String(restoreCount) + " devices restored.", true);
+    displaySuccess(arFormat("Stopped. All %d devices restored.", restoreCount), true);
 }
 
 // ============================================

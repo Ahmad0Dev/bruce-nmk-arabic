@@ -555,15 +555,16 @@ void rf_draw_capture_list(
     if (full) drawMainBorderWithTitle(title);
 
     int y = BORDER_PAD_Y + FM * LH + 4;
-    int lineH = FP * LH + 4;
-    int listBottom = tftHeight - BORDER_PAD_X - 2 * (FP * LH) - 4;
+    int lineH = max(FP * LH + 4, AR_LINE_H + 2);
+    const int footerY = tftHeight - BORDER_PAD_X - AR_LINE_H;
+    int listBottom = footerY - 4;
 
     tft.setTextSize(FP);
     tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
 
     if (statusChanged) {
     if (!full) tft.fillRect(BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X, lineH, bruceConfig.bgColor);
-    tft.drawString(status, BORDER_PAD_X, y, SMOOTH_FONT);
+    drawUiString(status, BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X - 52);
 
     String counter = String((int)labels.size()) + "/" + String(capacity);
     tft.drawString(counter, tftWidth - BORDER_PAD_X - (int)counter.length() * FP * LW, y, SMOOTH_FONT);
@@ -575,7 +576,7 @@ void rf_draw_capture_list(
         tft.fillRect(BORDER_PAD_X, y - 1, tftWidth - 2 * BORDER_PAD_X, listBottom - y + lineH, bruceConfig.bgColor);
     if (labels.empty()) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.drawString("Waiting for a signal...", BORDER_PAD_X, y, SMOOTH_FONT);
+        drawUiString("Waiting for a signal...", BORDER_PAD_X, y, tftWidth - 2 * BORDER_PAD_X);
     } else {
         int visibleItems = (listBottom - y) / lineH;
         if (visibleItems < 1) visibleItems = 1;
@@ -600,8 +601,12 @@ void rf_draw_capture_list(
             tft.setTextColor(fg, bg);
 
             String label = labels[itemIdx];
-            if ((int)label.length() > maxChars) label = label.substring(0, maxChars - 1) + ".";
-            tft.drawString(label, BORDER_PAD_X + 3, y, SMOOTH_FONT);
+            if (arIsArabic(label))
+                arDrawLine(label, BORDER_PAD_X + 3, y, rowW - 6, 2, fg, bg);
+            else {
+                if ((int)label.length() > maxChars) label = label.substring(0, maxChars - 1) + ".";
+                tft.drawString(label, BORDER_PAD_X + 3, y, SMOOTH_FONT);
+            }
             y += lineH;
         }
 
@@ -618,14 +623,9 @@ void rf_draw_capture_list(
     if (footerChanged) {
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.setTextSize(FP);
-    if (!full) tft.fillRect(BORDER_PAD_X, tftHeight - BORDER_PAD_X - FP * LH,
-                           tftWidth - 2 * BORDER_PAD_X, FP * LH, bruceConfig.bgColor);
-    tft.drawCentreString(
-        footer,
-        tftWidth / 2,
-        tftHeight - BORDER_PAD_X - FP * LH,
-        SMOOTH_FONT
-    );
+    if (!full) tft.fillRect(BORDER_PAD_X, footerY,
+                           tftWidth - 2 * BORDER_PAD_X, AR_LINE_H, bruceConfig.bgColor);
+    drawUiString(footer, BORDER_PAD_X, footerY, tftWidth - 2 * BORDER_PAD_X, 1);
     }
     if (previous) {
         previous->valid = true;
@@ -644,7 +644,7 @@ void RFScan::draw_capture_list() {
                            ? String(bruceConfigPins.rfFreq) + "MHz"
                            : String(subghz_frequency_ranges[bruceConfigPins.rfScanRange]);
     rf_draw_capture_list(
-        title, freqLabel + " " + modeLabel + (autoSave ? " A" : ""),
+        title, freqLabel + " " + arTr(modeLabel) + (autoSave ? " A" : ""),
         captures.empty() ? "[SEL] Scan options" : "[SEL] Signal menu",
         labels, selected, scrollOffset, _MAX_CAPTURED
     );
@@ -796,7 +796,7 @@ void RFScan::show_signal_info(int index) {
         rf_clear_nav_state();
         return;
     }
-    drawMainBorderWithTitle("Signal " + String(index + 1));
+    drawMainBorderWithTitle(arFormat("Signal %d", index + 1));
     display_signal_data(captures[index].code);
 
     tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
@@ -804,9 +804,8 @@ void RFScan::show_signal_info(int index) {
     padprintln(captures[index].saved ? "Saved: yes" : "Saved: no");
 
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.drawCentreString(
-        "Press any key", tftWidth / 2, tftHeight - BORDER_PAD_X - FP * LH, SMOOTH_FONT
-    );
+    drawUiString("Press any key", BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H,
+                 tftWidth - 2 * BORDER_PAD_X, 1);
 
     rf_wait_any_key();
     rf_clear_nav_state();
@@ -968,11 +967,14 @@ void display_signal_data(RfCodes received, bool headless) {
     if (received.key > 0) {
         decimalToHexString(received.key, hexString);
         if (received.protocol == "RAW") {
-            rf_info_line(headless, "Length: " + String(received.Bit) + " transitions");
-            rf_info_line(headless, "Record length: " + String(transitions) + " transitions");
+            rf_info_line(headless, headless ? "Length: " + String(received.Bit) + " transitions"
+                                           : arFormat("Length: %u transitions", (unsigned)received.Bit));
+            rf_info_line(headless, headless ? "Record length: " + String(transitions) + " transitions"
+                                           : arFormat("Record length: %u transitions", (unsigned)transitions));
         } else {
             if (received.fix == 0) {
-                rf_info_line(headless, "Length: " + String(received.Bit) + " bits");
+                rf_info_line(headless, headless ? "Length: " + String(received.Bit) + " bits"
+                                               : arFormat("Length: %u bits", (unsigned)received.Bit));
                 const char *b = dec2binWzerofill(received.key, min(received.Bit, 40));
                 rf_info_line(headless, "Binary: " + String(b));
             }
@@ -980,7 +982,8 @@ void display_signal_data(RfCodes received, bool headless) {
     } else {
         strlcpy(hexString, "No code identified", sizeof(hexString));
         rf_info_line(headless, "Length: No code identified");
-        rf_info_line(headless, "Record length: " + String(transitions) + " transitions");
+        rf_info_line(headless, headless ? "Record length: " + String(transitions) + " transitions"
+                                       : arFormat("Record length: %u transitions", (unsigned)transitions));
     }
 
     if (received.protocol == "RAW") rf_info_line(headless, "CRC: " + String(hexString));

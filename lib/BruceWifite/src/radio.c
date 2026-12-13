@@ -61,8 +61,12 @@ static void logline(WifiteJob *j, const char *fmt, ...) {
   WifiteEvent e = {.type = WifiteLog};
   va_list a;
   va_start(a, fmt);
+  va_list ui_args;
+  va_copy(ui_args, a);
   vsnprintf(e.text, sizeof(e.text), fmt, a);
   va_end(a);
+  wf_ui_vformat(e.ui_text, sizeof(e.ui_text), fmt, ui_args);
+  va_end(ui_args);
   if (wf_queue_put(j->events, &e, 20) != pdTRUE)
     j->log_dropped++;
 }
@@ -918,6 +922,7 @@ static bool brute_force(WifiteJob *j) {
 static void result(WifiteJob *j, const char *label, const char *value) {
   WifiteEvent e = {.type = WifiteResult};
   snprintf(e.text, sizeof(e.text), "%s%s", label, value);
+  wf_ui_label(e.ui_text, sizeof(e.ui_text), label, value);
   /* Results are not discarded due to an ordinary full queue. */
   while (wf_queue_put(j->events, &e, 100) != pdTRUE)
     if (cancelled(j))

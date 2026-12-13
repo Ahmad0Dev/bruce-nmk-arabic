@@ -22,10 +22,12 @@ public:
     size_t getMaxVisibleLines() const { return _maxVisibleLines; }
 
     void addLine(const String &text);
+    void addUiLine(const String &text) { addLine(arTrMsg(text)); }
 
     void clear();
 
     void fromString(const String &text);
+    void fromUiString(const String &text);
 
     void fromFile(File file);
 
@@ -49,7 +51,7 @@ private:
     int32_t _pixelsPerLine;
     size_t _maxVisibleLines;
     uint16_t _maxCharactersPerLine;
-    bool _indentWrappedLines;
+    bool _indentWrappedLines = false;
 
     void setup();
 

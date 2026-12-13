@@ -17,14 +17,15 @@ TaskHandle_t rf_raw_emit_draw_handle = NULL;
 void rf_raw_emit_draw(void *parameter) {
     tft.fillScreen(bruceConfig.bgColor);
     drawMainBorder();
-    tft.setCursor(2 * BORDER_PAD_X, BORDER_PAD_Y + LH * FP + 2);
+    const int textX = 2 * BORDER_PAD_X;
+    const int textY = BORDER_PAD_Y + AR_LINE_H + 2;
+    const int textW = tftWidth - 2 * textX;
+    tft.setCursor(textX, textY);
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.print("Emitting: ");
-    tft.print(frequency);
-    tft.print(" MHz");
+    drawUiString(arFormat("Emitting: %.2f MHz", (double)frequency), textX, textY, textW);
     tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
-    tft.println("   Press [OK] to stop ");
+    drawUiString("Press [OK] to stop", textX, textY + AR_LINE_H, textW);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
 
     while (1) {
@@ -39,12 +40,14 @@ void rf_raw_emit_draw(void *parameter) {
 
         // Call the draw function
         // Calculate bar dimensions
-        int centerY = (TFT_WIDTH / 2) + 20;      // Center axis for the bars
-        int maxBarHeight = (TFT_WIDTH / 2) - 50; // Maximum height of the bars
+        const int plotTop = textY + 2 * AR_LINE_H + 4;
+        const int plotBottom = tftHeight - BORDER_PAD_Y - 5;
+        int centerY = (plotTop + plotBottom) / 2;
+        int maxBarHeight = max(1, (plotBottom - plotTop) / 2);
 
         // Draw the latest bar
         int rssi = outputState ? -45 : -90; // Use outputState to determine RSSI
-        int barHeight = map(rssi, -90, -45, 1, maxBarHeight);
+        int barHeight = constrain(map(rssi, -90, -45, 1, maxBarHeight), 1L, (long)maxBarHeight);
 
         // Calculate bar position
         int x = 20 + (int)(rssiCount * 1.35);

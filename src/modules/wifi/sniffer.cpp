@@ -80,6 +80,13 @@ TaskHandle_t snifferWriterHandle = nullptr;
 StaticSemaphore_t fileMutexBuffer;
 SemaphoreHandle_t handshakeMutex = nullptr;
 StaticSemaphore_t handshakeMutexBuffer;
+static SemaphoreHandle_t snifferWriterStopped = nullptr;
+static StaticSemaphore_t snifferWriterStoppedBuffer;
+static portMUX_TYPE snifferLifecycleMux = portMUX_INITIALIZER_UNLOCKED;
+static size_t snifferSessionUsers = 0;
+static size_t snifferCallbacksInFlight = 0;
+static bool snifferAcceptingPackets = false;
+static bool snifferLifecycleTransition = false;
 std::set<BeaconList> registeredBeacons;
 std::set<String> SavedHS; // Saves the MAC of beacon HS detected in the session
 String filename = "/BrucePCAP/" + (String)FILENAME + ".pcap";
@@ -149,7 +156,41 @@ struct SnifferQueueItem {
     bool saveDeauth = false;
     uint8_t bssid[6] = {0};
     char ssid[MAX_CAPTURE_SSID_LEN + 1] = {0};
+    bool stopWriter = false;
 };
+
+static void lockSnifferLifecycle() {
+    for (;;) {
+        portENTER_CRITICAL(&snifferLifecycleMux);
+        if (!snifferLifecycleTransition) {
+            snifferLifecycleTransition = true;
+            portEXIT_CRITICAL(&snifferLifecycleMux);
+            return;
+        }
+        portEXIT_CRITICAL(&snifferLifecycleMux);
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+}
+
+static void unlockSnifferLifecycle() {
+    portENTER_CRITICAL(&snifferLifecycleMux);
+    snifferLifecycleTransition = false;
+    portEXIT_CRITICAL(&snifferLifecycleMux);
+}
+
+SnifferCallbackScope::SnifferCallbackScope() {
+    portENTER_CRITICAL(&snifferLifecycleMux);
+    accepted = snifferAcceptingPackets;
+    if (accepted) ++snifferCallbacksInFlight;
+    portEXIT_CRITICAL(&snifferLifecycleMux);
+}
+
+SnifferCallbackScope::~SnifferCallbackScope() {
+    if (!accepted) return;
+    portENTER_CRITICAL(&snifferLifecycleMux);
+    --snifferCallbacksInFlight;
+    portEXIT_CRITICAL(&snifferLifecycleMux);
+}
 
 struct FrameInfo {
     bool valid = false;
@@ -784,6 +825,10 @@ static String currentModeString() {
 static bool ensureSnifferBackend() {
     if (!fileMutex) { fileMutex = xSemaphoreCreateMutexStatic(&fileMutexBuffer); }
     if (!handshakeMutex) { handshakeMutex = xSemaphoreCreateMutexStatic(&handshakeMutexBuffer); }
+    if (!snifferWriterStopped) {
+        snifferWriterStopped = xSemaphoreCreateBinaryStatic(&snifferWriterStoppedBuffer);
+    }
+    if (!fileMutex || !handshakeMutex || !snifferWriterStopped) return false;
     if (!snifferQueue) { snifferQueue = xQueueCreate(SNIFFER_QUEUE_DEPTH, sizeof(SnifferQueueItem)); }
     if (!snifferQueue) { return false; }
     if (!snifferWriterHandle) {
@@ -795,7 +840,11 @@ static bool ensureSnifferBackend() {
         BaseType_t res =
             xTaskCreate(snifferWriterTask, "sniff_writer", 4096, nullptr, 4, &snifferWriterHandle);
 #endif
-        if (res != pdPASS) { snifferWriterHandle = nullptr; }
+        if (res != pdPASS) {
+            snifferWriterHandle = nullptr;
+            vQueueDelete(snifferQueue);
+            snifferQueue = nullptr;
+        }
     }
     return snifferWriterHandle != nullptr;
 }
@@ -826,6 +875,11 @@ static void snifferWriterTask(void *param) {
     SnifferQueueItem item;
     while (true) {
         if (xQueueReceive(snifferQueue, &item, portMAX_DELAY) == pdTRUE) {
+            if (item.stopWriter) {
+                xSemaphoreGive(snifferWriterStopped);
+                vTaskDelete(nullptr);
+                return;
+            }
             if (item.saveRaw) { handleRawWrite(item); }
             if (item.saveHandshake) { handleHandshakeWrite(item); }
             if (item.saveDeauth) { handleDeauthWrite(item); }
@@ -834,8 +888,13 @@ static void snifferWriterTask(void *param) {
     }
 }
 
-bool sniffer_prepare_storage(FS *fs, bool sdDetectedParam) {
-    if (!ensureSnifferBackend()) { return false; }
+bool SnifferSession::prepare(FS *fs, bool sdDetectedParam) {
+    if (owned) return true;
+    lockSnifferLifecycle();
+    if (!ensureSnifferBackend()) {
+        unlockSnifferLifecycle();
+        return false;
+    }
     if (!fs) { fs = &LittleFS; }
     activeFs = fs;
     isLittleFS = (fs == &LittleFS);
@@ -844,7 +903,64 @@ bool sniffer_prepare_storage(FS *fs, bool sdDetectedParam) {
     littleFsSpaceAvailable = !isLittleFS || checkLittleFsSizeNM();
     littleFsWasFull = !littleFsSpaceAvailable && isLittleFS;
     if (currentMode == SnifferMode::Full && !sdDetected) { currentMode = SnifferMode::HandshakesOnly; }
+    portENTER_CRITICAL(&snifferLifecycleMux);
+    ++snifferSessionUsers;
+    snifferAcceptingPackets = true;
+    owned = true;
+    portEXIT_CRITICAL(&snifferLifecycleMux);
+    unlockSnifferLifecycle();
     return true;
+}
+
+SnifferSession::~SnifferSession() { close(); }
+
+void SnifferSession::close() {
+    if (!owned) return;
+    lockSnifferLifecycle();
+    portENTER_CRITICAL(&snifferLifecycleMux);
+    owned = false;
+    const bool lastOwner = --snifferSessionUsers == 0;
+    if (lastOwner) snifferAcceptingPackets = false;
+    portEXIT_CRITICAL(&snifferLifecycleMux);
+    if (!lastOwner) {
+        unlockSnifferLifecycle();
+        return;
+    }
+
+    // Callers detach their radio sources first. Reject late callbacks and wait
+    // for callbacks which already entered before placing the FIFO exit marker.
+    for (;;) {
+        portENTER_CRITICAL(&snifferLifecycleMux);
+        const bool callbacksDone = snifferCallbacksInFlight == 0;
+        portEXIT_CRITICAL(&snifferLifecycleMux);
+        if (callbacksDone) break;
+        vTaskDelay(pdMS_TO_TICKS(1));
+    }
+    if (snifferWriterHandle) {
+        while (xSemaphoreTake(snifferWriterStopped, 0) == pdTRUE) {}
+        SnifferQueueItem stop;
+        stop.stopWriter = true;
+        xQueueSend(snifferQueue, &stop, portMAX_DELAY);
+        // Empty queue is insufficient: the writer may still own the last item.
+        xSemaphoreTake(snifferWriterStopped, portMAX_DELAY);
+        snifferWriterHandle = nullptr;
+    }
+    if (snifferQueue) {
+        vQueueDelete(snifferQueue);
+        snifferQueue = nullptr;
+    }
+    closeRawFile();
+    closeDeauthFile();
+    sniffer_reset_handshake_cache();
+    registeredBeacons.clear();
+    beaconSsidCache.clear();
+    beaconRawCache.clear();
+    beaconLastSeen.clear();
+    activeFs = &LittleFS;
+    currentMode = SnifferMode::HandshakesOnly;
+    unlockSnifferLifecycle();
+    // Let FreeRTOS reclaim the self-deleted task's stack/TCB on its idle task.
+    vTaskDelay(pdMS_TO_TICKS(1));
 }
 
 void sniffer_set_mode(SnifferMode mode) {
@@ -945,7 +1061,8 @@ bool writeHeader(File file) {
 /* will be executed on every packet the ESP32 gets while being in promiscuous mode */
 // Sniffer callback
 void sniffer(void *buf, wifi_promiscuous_pkt_type_t type) {
-    if (!snifferQueue && !ensureSnifferBackend()) { return; }
+    SnifferCallbackScope callback;
+    if (!callback.accepted) return;
     // If using LittleFS to save .pcaps and storage is exhausted, stop promiscuous mode
     if (isLittleFS && !littleFsSpaceAvailable) {
         littleFsWasFull = true; // storage triggered exit
@@ -1127,7 +1244,7 @@ static void sendDeauthNow() {
     if (deauth_sent) {
         tft.setTextSize(FP);
         tft.setTextDatum(0);
-        tft.drawString("Deauth sent.", DEAUTH_MSG_X, DEAUTH_MSG_Y);
+        tft.drawString(arTr("Deauth sent."), DEAUTH_MSG_X, DEAUTH_MSG_Y);
         deauth_displayed = true;
         deauth_display_ts = millis();
     }
@@ -1135,6 +1252,7 @@ static void sendDeauthNow() {
 
 //===== SETUP =====//
 void sniffer_setup() {
+    SnifferSession snifferSession;
     // Stop WebUI before setting WiFi mode for sniffer
     cleanlyStopWebUiForWiFiFeature();
 
@@ -1160,7 +1278,7 @@ void sniffer_setup() {
 
     rawFileIndex = 0;
     deauthFileIndex = 0;
-    if (!sniffer_prepare_storage(Fs, !isLittleFS)) {
+    if (!snifferSession.prepare(Fs, !isLittleFS)) {
         displayError("Sniffer queue error", true);
         return;
     }
@@ -1171,7 +1289,7 @@ void sniffer_setup() {
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.setCursor(10, BORDER_PAD_Y + FM * LH);
-    tft.println("Sniffing Started");
+    uiPrintln("Sniffing Started");
 
     sniffer_reset_handshake_cache(); // Need to clear to restart HS count
     registeredBeacons.clear();
@@ -1413,21 +1531,15 @@ void sniffer_setup() {
             // make a nice reverse video bar
             tft.setTextColor(bruceConfig.bgColor, bruceConfig.priColor);
             tft.drawRightString(
-                "Ch" +
-                    String(
-                        all_wifi_channels[ch] < 10    ? "  "
-                        : all_wifi_channels[ch] < 100 ? " "
-                                                      : ""
-                    ) +
-                    String(all_wifi_channels[ch]) + " (Next)",
+                arFormat("CH%u (Next)", (unsigned)all_wifi_channels[ch]),
                 tftWidth - 10,
-                tftHeight - 18,
+                tftHeight - AR_LINE_H - 4,
                 1
             );
             tft.drawString(
-                " EAPOL: " + String(num_EAPOL) + " HS: " + String(num_HS) + " ", 10, tftHeight - 18
+                " EAPOL: " + String(num_EAPOL) + " HS: " + String(num_HS) + " ", 10, tftHeight - AR_LINE_H - 4
             );
-            tft.drawCentreString("Packets " + String(packet_counter), tftWidth / 2, tftHeight - 26, 1);
+            tft.drawCentreString(arFormat("Packets %s", String(packet_counter).c_str()), tftWidth / 2, tftHeight - 2 * AR_LINE_H - 8, 1);
         }
 
         if (currentTime - lastTime > 100) tft.drawPixel(0, 0, 0);

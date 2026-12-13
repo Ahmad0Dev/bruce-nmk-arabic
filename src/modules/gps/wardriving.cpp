@@ -43,7 +43,7 @@ Wardriving::Wardriving(bool scanWiFi, bool scanBLE) {
 }
 
 Wardriving::~Wardriving() {
-    if (gpsConnected) end();
+    end();
     ioExpander.turnPinOnOff(IO_EXP_GPS, LOW);
 #ifdef USE_BOOST /// ENABLE 5V OUTPUT
     hal_pmic_disable_otg();
@@ -70,8 +70,15 @@ void Wardriving::setup() {
 }
 
 void Wardriving::begin_wifi() {
-    WiFi.mode(WIFI_STA);
-    WiFi.disconnect();
+    if (!scanWiFi || wifiSessionStarted) return;
+    wifiModeBefore = WiFi.getMode();
+    wifiConnectedBefore = wifiConnected;
+    wifiSessionStarted = true;
+    // A BLE-only session needs no WiFi allocation. WiFi scans may borrow an
+    // existing connection/AP; only add STA capability if it is absent.
+    if (!(wifiModeBefore & WIFI_MODE_STA)) {
+        WiFi.mode(static_cast<wifi_mode_t>(wifiModeBefore | WIFI_MODE_STA));
+    }
 }
 
 bool Wardriving::begin_gps() {
@@ -97,13 +104,49 @@ bool Wardriving::begin_gps() {
     return true;
 }
 
-void Wardriving::end() {
-    if (scanWiFi) wifiDisconnect();
-    if (scanBLE) {
-        BLEDevice::deinit(true);
-        pBLEScan = nullptr;
-        bleInitialized = false;
+bool Wardriving::begin_ble() {
+    if (!scanBLE) return true;
+    if (bleInitialized && pBLEScan) return true;
+    if (!bleSessionOwned && BLEDevice::isInitialized()) {
+        displayError("البلوتوث مستخدم بأداة أخرى", true);
+        return false;
     }
+    bleSessionOwned = true;
+    if (!BLEDevice::init("")) {
+        release_ble();
+        displayError("Failed to init BLE", true);
+        return false;
+    }
+    pBLEScan = BLEDevice::getScan();
+    if (!pBLEScan) {
+        release_ble();
+        displayError("Failed to init BLE scan", true);
+        return false;
+    }
+    pBLEScan->setActiveScan(true);
+    pBLEScan->setInterval(SCAN_INT);
+    pBLEScan->setWindow(SCAN_WINDOW);
+    bleInitialized = true;
+    return true;
+}
+
+bool Wardriving::release_ble() {
+    if (!bleSessionOwned) return true;
+    if (!stopBLEStack()) return false;
+    bleInitialized = false;
+    bleSessionOwned = false;
+    return true;
+}
+
+void Wardriving::end() {
+    if (wifiSessionStarted) {
+        WiFi.scanDelete();
+        if (wifiModeBefore == WIFI_MODE_NULL) wifiDisconnect();
+        else if (WiFi.getMode() != wifiModeBefore) WiFi.mode(wifiModeBefore);
+        wifiConnected = wifiConnectedBefore;
+        wifiSessionStarted = false;
+    }
+    if (!release_ble()) displayError("Failed to stop BLE", true);
 
     GPSserial.end();
     restorePins();
@@ -169,35 +212,33 @@ void Wardriving::set_position() {
 
 void Wardriving::display_banner() {
     drawMainBorderWithTitle("Wardriving");
-
-    padprintln("");
-    if (filename != "") padprintln("File: " + filename.substring(0, filename.length() - 4));
-    String txt = "Found";
-    if (scanWiFi) txt += " WiFi: " + String(wifiNetworkCount);
-    if (scanBLE) txt += " BLE: " + String(bluetoothDeviceCount);
-    padprint(txt);
-    if (foundMACAddressCount) padprint(" Alert: " + String(foundMACAddressCount));
-
-    padprintln("");
-    uint32_t elapsedMs = millis() - sessionStartMs;
-    uint32_t elapsedSeconds = elapsedMs / 1000;
-    uint32_t hours = elapsedSeconds / 3600;
-    uint32_t minutes = (elapsedSeconds / 60) % 60;
-    uint32_t seconds = elapsedSeconds % 60;
-    padprintf("Distance: %.2fkm  ET: %02lu:%02lu:%02lu\n", distance / 1000, hours, minutes, seconds);
-    // Serial.printf("Wardrive Elapsed Time: %02lu:%02lu:%02lu\n", hours, minutes, seconds);
+    tft.setTextSize(FP);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    if (filename != "") drawUiString(arFormat("File: %s", filename.substring(0, filename.length() - 4).c_str()),
+                                    BORDER_PAD_X, 36, tftWidth - 2 * BORDER_PAD_X, 2);
+    String counts = arTr("Found");
+    if (scanWiFi) counts += " WiFi: " + String(wifiNetworkCount);
+    if (scanBLE) counts += " BLE: " + String(bluetoothDeviceCount);
+    if (foundMACAddressCount) counts += arFormat(" Alerts: %d", foundMACAddressCount);
+    drawUiString(counts, BORDER_PAD_X, 56, tftWidth - 2 * BORDER_PAD_X, 2);
+    uint32_t elapsed = (millis() - sessionStartMs) / 1000;
+    drawUiString(arFormat("Distance: %.2fkm  ET: %02lu:%02lu:%02lu", distance / 1000,
+                          (unsigned long)(elapsed / 3600), (unsigned long)((elapsed / 60) % 60),
+                          (unsigned long)(elapsed % 60)), BORDER_PAD_X, 76, tftWidth - 2 * BORDER_PAD_X, 2);
+    tft.setCursor(BORDER_PAD_X, 96);
 }
 
 void Wardriving::dump_gps_data() {
     if (!date_time_updated && (!gps.date.isUpdated() || !gps.time.isUpdated())) {
-        padprintln("Waiting for valid GPS data");
+        drawUiString("Waiting for valid GPS data", BORDER_PAD_X, 118, tftWidth - 2 * BORDER_PAD_X, 2);
         return;
     }
     date_time_updated = true;
-    padprintf(2, "Date: %02d-%02d-%02d\n", gps.date.year(), gps.date.month(), gps.date.day());
-    padprintf(2, "Time: %02d:%02d:%02d\n", gps.time.hour(), gps.time.minute(), gps.time.second());
-    padprintf(2, "Sat:  %d\n", gps.satellites.value());
-    padprintf(2, "HDOP: %.2f\n", gps.hdop.hdop());
+    drawUiString(arFormat("Date/time: %04d-%02d-%02d %02d:%02d:%02d", gps.date.year(), gps.date.month(),
+                          gps.date.day(), gps.time.hour(), gps.time.minute(), gps.time.second()),
+                 BORDER_PAD_X, 118, tftWidth - 2 * BORDER_PAD_X, 2);
+    drawUiString(arFormat("Sat: %lu | HDOP: %.2f", (unsigned long)gps.satellites.value(), gps.hdop.hdop()),
+                 BORDER_PAD_X, 138, tftWidth - 2 * BORDER_PAD_X, 2);
 }
 
 String Wardriving::auth_mode_to_string(wifi_auth_mode_t authMode) {
@@ -251,7 +292,7 @@ void Wardriving::scanWiFiBLE() {
         );
     }
 
-    padprintf("Coord: %.6f, %.6f\n", gps.location.lat(), gps.location.lng());
+    padprintln(arFormat("Coord: %.6f, %.6f", gps.location.lat(), gps.location.lng()));
     padprintln("Start Scanning...");
 
     if (scanBLE && pBLEScan != nullptr && pBLEScan->isScanning()) {
@@ -314,18 +355,10 @@ void Wardriving::scanWiFiBLE() {
     }
 
     if (scanBLE) {
-        if (!bleInitialized || pBLEScan == nullptr) {
-            if (!BLEDevice::init("")) {
-                Serial.println(" Failed to init BLE");
-                file.close();
-                vTaskDelay(500 / portTICK_PERIOD_MS);
-                return;
-            }
-            pBLEScan = BLEDevice::getScan();
-            pBLEScan->setActiveScan(true);
-            pBLEScan->setInterval(SCAN_INT);
-            pBLEScan->setWindow(SCAN_WINDOW);
-            bleInitialized = true;
+        if (!begin_ble()) {
+            file.close();
+            returnToMenu = true;
+            return;
         }
         if (pBLEScan->isScanning()) {
             pBLEScan->stop();
@@ -421,7 +454,7 @@ void Wardriving::scanWiFiBLE() {
 
 scan_summary:
     if (scanWiFi || scanBLE) {
-        String summary = "Scan done.";
+        String summary = arTr("Scan done.");
         if (scanWiFi) summary += " WiFi: " + String(networksFound);
         if (scanBLE) summary += " BLE: " + String(bleFound);
         padprintln(summary);
@@ -463,7 +496,7 @@ void Wardriving::loadAlertMACs() {
                 }
             }
             alertFile.close();
-            if (alertMACs.size() > 0) { padprintln("Loaded " + String(alertMACs.size()) + " alert MACs"); }
+            if (alertMACs.size() > 0) { padprintln(arFormat("Loaded %u alert MACs", (unsigned)alertMACs.size())); }
         }
     } else {
         // Create sample alert file
@@ -514,8 +547,8 @@ void Wardriving::checkForAlert(const String &macAddress, const String &deviceTyp
     macLower.toLowerCase();
 
     if (alertMACs.find(macLower) != alertMACs.end()) {
-        String alertMsg = "ALERT: " + deviceType + " found!";
-        if (deviceName.length() > 0) { alertMsg += " Name: " + deviceName; }
+        String alertMsg = arFormat("ALERT: %s found!", deviceType.c_str());
+        if (deviceName.length() > 0) { alertMsg += arFormat(" Name: %s", deviceName.c_str()); }
         alertMsg += " MAC: " + macAddress;
 
         foundMACAddressCount++;

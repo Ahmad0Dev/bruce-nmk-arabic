@@ -8,6 +8,7 @@
 #include <LittleFS.h>
 #include <SD.h>
 #include <globals.h>
+#include <stdarg.h>
 #define BORDER_OFFSET_FROM_SCREEN_EDGE 5
 #define BORDER_PAD_X (LW * FP + 4)
 #define STATUS_BAR_HEIGHT (LH * FM + 14)
@@ -48,6 +49,14 @@ void displayScrollingText(const String &text, Opt_Coord &coord, bool highlight =
 bool arUI();
 String arTr(const String &s);
 String arTrMsg(const String &s);
+// Explicit UI APIs: protocol, file and received text must use the raw APIs instead.
+String arFormat(const char *format, ...);
+String arFormatV(const char *format, va_list args);
+void uiPrint(const String &text);
+void uiPrintln(const String &text = "");
+void uiPrintf(const char *format, ...);
+// Render data without dictionary lookup (also used by the low-level TFT wrapper).
+void printRawText(const String &text);
 bool arIsArabic(const String &s);
 void drawUiString(const String &text, int x, int y, int width = 0, uint8_t align = 2);
 int arTextWidth(const String &s, uint8_t font = 0);

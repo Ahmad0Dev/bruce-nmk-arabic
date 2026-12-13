@@ -13,6 +13,32 @@
 #include "core/display.h"
 #include <memory>
 #include <algorithm>
+#include <cstring>
+
+// Firmware UI integration lives here so BruceWifite does not depend on application headers.
+// Localize only program-owned templates, before interpolating addresses, PINs or keys.
+extern "C" void wf_ui_vformat(char *out, size_t cap, const char *fmt, va_list args) {
+    if (!cap) return;
+    String text;
+    // These argument positions are program status tokens, never received names or data.
+    if (!strcmp(fmt,"[PIXIE] %s") || !strcmp(fmt,"[ERR] %s") || !strcmp(fmt,"[RADIO] %s")) {
+        const char *token=va_arg(args,const char *);
+        text=arFormat(fmt,arTr(token).c_str());
+    } else if (!strcmp(fmt,"[LINK] reason=%u %s") || !strcmp(fmt,"[DIAG] reason=%u %s")) {
+        unsigned reason=va_arg(args,unsigned);
+        const char *token=va_arg(args,const char *);
+        text=arFormat(fmt,reason,arTr(token).c_str());
+    } else text=arFormatV(fmt,args);
+    size_t n=arUtf8Prefix(text.c_str(),cap-1);
+    memcpy(out,text.c_str(),n);out[n]=0;
+}
+extern "C" void wf_ui_label(char *out, size_t cap, const char *label, const char *value) {
+    if (!cap) return;
+    String text=arTr(label);text.trim();text+=" ";text+=value;
+    size_t n=arUtf8Prefix(text.c_str(),cap-1);
+    memcpy(out,text.c_str(),n);out[n]=0;
+}
+
 namespace {
 void clearNavigation() {
     NextPress=PrevPress=UpPress=DownPress=SelPress=EscPress=false;
@@ -25,19 +51,39 @@ int choose(const String &title,const std::vector<String> &labels,int initial=0) 
     loopOptions(items,MENU_TYPE_REGULAR,title.c_str(),initial,false,false,0,true);
     clearNavigation(); returnToMenu=false; return selected;
 }
-void view(const String &title,const String &text) { ScrollableTextArea area(title);area.fromString(text);area.show();clearNavigation(); }
+void view(const String &title,const String &text,bool ui=false) { ScrollableTextArea area(title);if(ui) area.fromUiString(text);else area.fromString(text);area.show();clearNavigation(); }
 String mac(const uint8_t *m) { char b[18];snprintf(b,sizeof(b),"%02X:%02X:%02X:%02X:%02X:%02X",m[0],m[1],m[2],m[3],m[4],m[5]);return b; }
-String lock(const WfTarget &t) { return t.locked<0?"?":(t.locked?"LOCK":"CLEAR"); }
+String lock(const WfTarget &t) { return t.locked<0?"?":arTr(t.locked?"LOCK":"CLEAR"); }
+// Only sanitize control bytes. Clip whole UTF-8 clusters by pixel width for display.
+String wfFit(String text, int pixels) {
+    if (pixels <= 0) return "";
+    for (unsigned i=0;i<text.length();++i)
+        if ((uint8_t)text[i]<32 || (uint8_t)text[i]==127) text.setCharAt(i, '?');
+    auto width=[](const String &s) { return arIsArabic(s)?arTextWidth(s):tft.textWidth(s.c_str()); };
+    if (width(text)<=pixels) return text;
+    if (width("..")>pixels) return "";
+    while (text.length() && width(text+"..")>pixels) text.remove(arUtf8LastCluster(text.c_str()));
+    return text+"..";
+}
 class App {
     std::vector<WfTarget> targets;
     std::vector<String> logs;
+    std::vector<String> uiLogs;
+    size_t logBytes=0;
+    static constexpr size_t MAX_LOG_BYTES=48*1024; // both raw and translated text
+    static constexpr size_t MAX_LOG_LINES=256;
     WifiteJob *job=nullptr;
     uint32_t started=0;
     int selected=0;
     bool platform=false;
-    void log(const String &s) {
-        logs.push_back(String((millis()-started)/1000)+"s "+s);
-        if(logs.size()>256) logs.erase(logs.begin());
+    void log(const String &s,const String &ui="") {
+        String time=String((millis()-started)/1000)+"s ";
+        logs.push_back(time+s);uiLogs.push_back(time+(ui.length()?ui:arTrMsg(s)));
+        logBytes+=logs.back().length()+uiLogs.back().length()+2;
+        while(logs.size()>MAX_LOG_LINES || logBytes>MAX_LOG_BYTES) {
+            logBytes-=logs.front().length()+uiLogs.front().length()+2;
+            logs.erase(logs.begin());uiLogs.erase(uiLogs.begin());
+        }
     }
     bool drain() {
         WifiteEvent e; bool changed=false;
@@ -47,14 +93,14 @@ class App {
                 auto it=std::find_if(targets.begin(),targets.end(),[&](const WfTarget &t){return !memcmp(t.bssid,e.target.bssid,6);});
                 if(it!=targets.end()) *it=e.target;
                 else if(targets.size()<WF_TARGET_MAX) targets.push_back(e.target);
-            } else log(e.text);
+            } else log(e.text,e.ui_text);
         }
         return changed;
     }
-    String logText() { String all;all.reserve(logs.size()*90);for(auto &s:logs) all+=s+"\n";return all; }
+    String logText(bool ui=false) { const auto &source=ui?uiLogs:logs;String all;all.reserve(source.size()*90);for(auto &s:source) all+=s+"\n";return all; }
     bool start(WifiteMode mode,const WfTarget *target=nullptr,const char *pin=nullptr) {
         if(!platform) { platform=wf_platform_prepare(); if(!platform) {displayError("Wi-Fi initialization failed",true);return false;} }
-        logs.clear();started=millis();if(mode==WifiteScan) {targets.clear();selected=0;}
+        logs.clear();uiLogs.clear();logBytes=0;started=millis();if(mode==WifiteScan) {targets.clear();selected=0;}
         job=wifite_start(mode,target,pin);
         if(!job) {displayError("Cannot allocate WiFite worker",true);return false;}
         return true;
@@ -92,7 +138,7 @@ class App {
             }
             if(dirty && millis()-lastDraw>=100) {
                 size_t position=area.firstVisibleLine;
-                area.fromString(logText());
+                area.fromString(logText(true));
                 area.firstVisibleLine=follow?bottom():std::min(position,bottom());
                 area.draw(true);dirty=false;lastDraw=millis();
             } else if(up||down) area.draw(true);
@@ -101,17 +147,25 @@ class App {
         }
     }
     void details(const WfTarget &t) {
-        view("Target details",String(t.ssid)+"\nBSSID: "+mac(t.bssid)+"\nChannel: "+String(t.channel)+
-            "  RSSI: "+String(t.rssi)+" dBm\nWPS: "+(t.wps?"advertised":"not observed")+
-            "\nPIN lock: "+lock(t)+"\nObserved clients: "+String(t.clients)+
-            "\nWPS version: "+String(t.version,HEX)+"\nMethods: 0x"+String(t.methods,HEX)+
-            "\nManufacturer: "+t.manufacturer+"\nModel: "+t.model);
+        ScrollableTextArea area("Target details");
+        area.addLine(String(t.ssid));
+        area.addLine(arFormat("BSSID: %s",mac(t.bssid).c_str()));
+        area.addLine(arFormat("Channel: %d",t.channel));
+        area.addLine(arFormat("RSSI: %d dBm",t.rssi));
+        area.addLine(arFormat("WPS: %s",arTr(t.wps?"advertised":"not observed").c_str()));
+        area.addLine(arFormat("PIN lock: %s",lock(t).c_str()));
+        area.addLine(arFormat("Observed clients: %u",(unsigned)t.clients));
+        area.addLine(arFormat("WPS version: %s",String(t.version,HEX).c_str()));
+        area.addLine(arFormat("Methods: 0x%s",String(t.methods,HEX).c_str()));
+        area.addLine(arFormat("Manufacturer: %s",t.manufacturer));
+        area.addLine(arFormat("Model: %s",t.model));
+        area.show();clearNavigation();
     }
     void actions(size_t index) {
         const WfTarget t=targets[index];
         for(;;) {
             background();
-            int a=choose(t.ssid,{"Auto test","Pixie Dust","WPS brute force","Test one PIN","Target details","Back"});
+            int a=choose("WiFite target",{"Auto test","Pixie Dust","WPS brute force","Test one PIN","Target details","Back"});
             if(a<0||a==5) return;
             if(a==4) {details(t);continue;}
             if(!t.wps) {displayError("WPS not advertised by this AP",true);continue;}
@@ -150,64 +204,52 @@ class App {
                 }
                 tft.setTextFont(1);tft.setTextSize(1);tft.setTextDatum(TL_DATUM);
                 tft.setTextWrap(false);
-                const int left=6,width=tftWidth-12,rowHeight=14;
-                const int columns=width/6,ssidColumns=std::max(4,columns-23);
-                const int footer=tftHeight-36;
-                const int visible=std::max(1,(footer-top-14)/rowHeight);
+                const int left=6,width=tftWidth-12,rowHeight=AR_LINE_H+2;
+                const int statsWidth=138,nameWidth=width-statsWidth-6;
+                const int footer=tftHeight-44;
+                const int visible=std::max(1,(footer-top-rowHeight)/rowHeight);
                 if(selected<scroll) scroll=selected;
                 if(selected>=scroll+visible) scroll=selected-visible+1;
-                auto fit=[](String text,int chars) {
-                    // SSIDs may contain control bytes; never let them break rows.
-                    for(unsigned i=0;i<text.length();++i)
-                        if((uint8_t)text[i]<32 || (uint8_t)text[i]>126) text.setCharAt(i,'?');
-                    if((int)text.length()>chars) text=text.substring(0,chars-1)+"~";
-                    while((int)text.length()<chars) text+=' ';
-                    return text;
-                };
-                auto rowText=[&](const WfTarget &t) {
-                    char values[40];
-                    snprintf(values,sizeof(values)," %-3s %-4s %3u %2u %4d",
-                        t.wps?"YES":"--",t.locked<0?"?":t.locked?"LOCK":"OPEN",
-                        (unsigned)t.clients,(unsigned)t.channel,(int)t.rssi);
-                    return fit(t.ssid[0]?String(t.ssid):String("<hidden>"),ssidColumns)+values;
-                };
-                auto paint=[&](const String &text,int y,bool highlight) {
-                    uint16_t bg=highlight?bruceConfig.priColor:bruceConfig.bgColor;
-                    uint16_t fg=highlight?bruceConfig.bgColor:bruceConfig.priColor;
-                    tft.fillRect(left,y,width,rowHeight,bg);
-                    tft.setTextColor(fg,bg);tft.drawString(text,left,y+2,1);
-                };
+                auto nameOf=[](const WfTarget &t) { return t.ssid[0]?String(t.ssid):arTr("<hidden>"); };
                 if(force) {
-                    paint(fit("SSID",ssidColumns)+" WPS LOCK CLI CH  dBm",top,false);
-                    tft.drawFastHLine(left,top+12,width,bruceConfig.priColor);
+                    drawUiString("SSID",left,top,nameWidth);
+                    drawUiString("WPS LOCK CLI CH dBm",left+nameWidth+6,top,statsWidth);
+                    tft.drawFastHLine(left,top+rowHeight-1,width,bruceConfig.priColor);
                 }
                 paintedRows.resize(visible);
                 for(int row=0;row<visible;++row) {
-                    int index=scroll+row;
-                    String text=index<(int)targets.size()?rowText(targets[index]):String("");
-                    if(targets.empty() && row==0) text=scanning?"Waiting for networks...":"No networks. Start a scan.";
-                    bool highlighted=!targets.empty() && index==selected;
-                    if(force || text!=paintedRows[row] ||
-                       highlighted!=(row==paintedSelected)) {
-                        paint(text,top+14+row*rowHeight,highlighted);paintedRows[row]=text;
+                    int index=scroll+row,y=top+rowHeight+row*rowHeight;
+                    bool present=index<(int)targets.size();
+                    String name=present?nameOf(targets[index]):String("");
+                    char values[48]={0};
+                    if(present) {
+                        const auto &t=targets[index];
+                        snprintf(values,sizeof(values),"%s %s %3u %2u %4d",t.wps?"+":"-",
+                            t.locked<0?"?":t.locked?"+":"-",(unsigned)t.clients,(unsigned)t.channel,(int)t.rssi);
+                    }
+                    String stamp=name+"|"+values;
+                    bool highlighted=present&&index==selected;
+                    if(force||stamp!=paintedRows[row]||highlighted!=(row==paintedSelected)) {
+                        uint16_t bg=highlighted?bruceConfig.priColor:bruceConfig.bgColor;
+                        uint16_t fg=highlighted?bruceConfig.bgColor:bruceConfig.priColor;
+                        tft.fillRect(left,y,width,rowHeight,bg);tft.setTextColor(fg,bg);
+                        if(targets.empty()&&row==0) drawUiString(scanning?"Waiting for networks...":"No networks. Start a scan.",left,y,width);
+                        else {
+                            tft.drawString(wfFit(name,nameWidth),left,y,1);
+                            tft.drawString(values,left+nameWidth+6,y+4,1);
+                        }
+                        paintedRows[row]=stamp;
                     }
                 }
                 paintedSelected=targets.empty()?-1:selected-scroll;
-                String info;
-                if(!targets.empty()) {
-                    const auto &t=targets[selected];
-                    info=fit(t.ssid[0]?String(t.ssid):String("<hidden>"),columns)+"\n"+mac(t.bssid);
-                }
+                String info=targets.empty()?String(""):mac(targets[selected].bssid);
                 String status=String(targets.empty()?0:selected+1)+"/"+String(targets.size())+" "+
-                    (stopping?"Stopping...":scanning?"Scan SEL:select BACK:stop":"SEL:actions BACK:menu");
-                if(force || info!=paintedInfo || status!=paintedStatus) {
-                    tft.fillRect(left,footer,width,34,bruceConfig.bgColor);
+                    arTr(stopping?"Stopping...":scanning?"Scan SEL:select BACK:stop":"SEL:actions BACK:menu");
+                if(force||info!=paintedInfo||status!=paintedStatus) {
+                    tft.fillRect(left,footer,width,42,bruceConfig.bgColor);
                     tft.setTextColor(bruceConfig.priColor,bruceConfig.bgColor);
-                    if(!targets.empty()) {
-                        tft.drawString(info.substring(0,info.indexOf('\n')),left,footer,1);
-                        tft.drawString(mac(targets[selected].bssid),left,footer+10,1);
-                    }
-                    tft.drawString(status,left,footer+23,1);
+                    tft.drawString(info,left,footer,1);
+                    tft.drawString(wfFit(status,width),left,footer+20,1);
                     paintedInfo=info;paintedStatus=status;
                 }
                 tft.setTextWrap(true);force=false;
@@ -238,7 +280,7 @@ public:
             if(a<0||a==5) return;
             if(a==0 && start(WifiteScan)) table(true);
             if(a==1) table(false);
-            if(a==2) view("Last terminal log",logText());
+            if(a==2) view("Last terminal log",logText(true));
             if(a==3) saveLog();
             if(a==4) view("WiFite","Native port of the WirelessPi WiFite app. No Pi or JS required.\n"
                 "Auto, Pixie Dust and WPS brute force test 12345670 first.\n"
@@ -246,7 +288,7 @@ public:
                 "PIN lock is honored; waits passively up to 30 seconds. BACK cancels.\n"
                 "CLI counts observed clients, not a complete AP client list.\n"
                 "Experimental WPS transport; hardware compatibility varies. This is not the full Linux Wifite CLI.\n"
-                "Use with networks you own or have permission to test.");
+                "Use with networks you own or have permission to test.",true);
         }
     }
 };

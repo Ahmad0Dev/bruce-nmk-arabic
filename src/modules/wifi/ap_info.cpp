@@ -79,14 +79,11 @@ void fillInfo(ScrollableTextArea &area) {
         switch (res) {
             case ESP_ERR_WIFI_CONN: err = "iface is not initialized"; break;
             case ESP_ERR_WIFI_NOT_CONNECT: err = "station disconnected"; break;
-            default: err = "failed with" + String(res); break;
+            default: err = arFormat("failed with %d", (int)res); break;
         }
 
-        area.addLine(err);
-        area.show();
-
-        while (check(SelPress)) { vTaskDelay(pdMS_TO_TICKS(1)); }
-        while (!check(SelPress)) { vTaskDelay(pdMS_TO_TICKS(1)); }
+        area.addUiLine(err);
+        return; // displayAPInfo shows the error once; never read an uninitialized AP record.
     }
 
     const auto mac = MAC(ap_info.bssid);
@@ -95,25 +92,24 @@ void fillInfo(ScrollableTextArea &area) {
 
     // in promiscius mode also Rx/Tx can be gathered
     // organized in the most to least usable
-    area.addLine("SSID: " + String((char *)ap_info.ssid));
-    area.addLine("PSK: " + bruceConfig.getWifiPassword((char *)ap_info.ssid));
-    area.addLine("Internet: " + String(internetConnection() ? "avail" : "unavail"));
-    area.addLine("Modes: " + phyModes2String(ap_info));
-    area.addLine("Signal strength: " + String(ap_info.rssi) + "db");
+    area.addLine(arFormat("SSID: %s", (char *)ap_info.ssid));
+    area.addLine(arFormat("PSK: %s", bruceConfig.getWifiPassword((char *)ap_info.ssid).c_str()));
+    area.addUiLine("Internet: " + arTr(internetConnection() ? "avail" : "unavail"));
+    area.addLine(arFormat("Modes: %s", phyModes2String(ap_info).c_str()));
+    area.addLine(arFormat("Signal strength: %ddB", (int)ap_info.rssi));
     // AP might not have assigned IP and gateway ip might differ from an ap ip
-    area.addLine("Gateway: " + WiFi.gatewayIP().toString());
-    area.addLine("My IP:" + WiFi.localIP().toString());
-    area.addLine("Channel: " + String(ap_info.primary) + " " + getChannelWidth(ap_info.second));
-    area.addLine("BSSID: " + mac); // sometimes MAC != BSSID (but we ignore that case)
-    area.addLine("Manufacturer: " + getManufacturer(mac));
-    area.addLine(
-        "Auth mode: " + autoMode2String(ap_info.authmode) + " WPA: " + String(ap_info.wps ? "enbld" : "dsbld")
+    area.addLine(arFormat("Gateway: %s", WiFi.gatewayIP().toString().c_str()));
+    area.addLine(arFormat("My IP: %s", WiFi.localIP().toString().c_str()));
+    area.addLine(arFormat("Channel: %d %s", ap_info.primary, getChannelWidth(ap_info.second).c_str()));
+    area.addLine(arFormat("BSSID: %s", mac.c_str())); // sometimes MAC != BSSID (but we ignore that case)
+    area.addLine(arFormat("Manufacturer: %s", getManufacturer(mac).c_str()));
+    area.addUiLine(
+        arFormat("Auth mode: %s WPA: %s", autoMode2String(ap_info.authmode).c_str(), arTr(ap_info.wps ? "enbld" : "dsbld").c_str())
     );
-    area.addLine(
-        "Cypher uni: " + cypherType2String(ap_info.pairwise_cipher) +
-        " mulit: " + cypherType2String(ap_info.group_cipher)
+    area.addUiLine(
+        arFormat("Cypher uni: %s multi: %s", cypherType2String(ap_info.pairwise_cipher).c_str(), cypherType2String(ap_info.group_cipher).c_str())
     );
-    area.addLine("Antenna: " + String(ap_info.ant));
+    area.addLine(arFormat("Antenna: %d", (int)ap_info.ant));
 }
 
 void displayAPInfo() {

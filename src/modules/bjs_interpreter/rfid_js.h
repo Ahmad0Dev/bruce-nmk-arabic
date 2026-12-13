@@ -13,6 +13,8 @@
 extern "C" {
 #endif
 
+void rfid_js_release();
+
 // Standard RFID functions
 JSValue native_rfidRead(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv);
 JSValue native_rfidReadUID(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv);

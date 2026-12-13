@@ -10,8 +10,9 @@
 namespace {
 constexpr size_t FrameSize = 280; // Extended PN532 frame + maximum 258-byte R-APDU
 const emv::Bytes Ack = {0, 0, 0xff, 0, 0xff, 0};
-String cardText(const emv::Card &card) {
-    String text = "Application: " + String(card.label.empty() ? "EMV" : card.label.c_str()) + "\nAID: ";
+String cardText(const emv::Card &card, bool ui = false) {
+    String label = card.label.empty() ? "EMV" : card.label.c_str();
+    String text = (ui ? arFormat("Application: %s", label.c_str()) : "Application: " + label) + "\nAID: ";
     for (auto b : card.aid) {
         char hex[3];
         snprintf(hex, sizeof(hex), "%02X", b);
@@ -22,9 +23,10 @@ String cardText(const emv::Card &card) {
         if (i && i % 4 == 0) text += ' ';
         text += card.pan[i];
     }
-    if (!card.holder.empty()) text += "\nName: " + String(card.holder.c_str());
-    if (!card.validFrom.empty()) text += "\nValid from: " + String(card.validFrom.c_str());
-    text += "\nExpires: " + String(card.validTo.empty() ? "Not supplied" : card.validTo.c_str());
+    if (!card.holder.empty()) text += "\n" + (ui ? arFormat("Name: %s", card.holder.c_str()) : "Name: " + String(card.holder.c_str()));
+    if (!card.validFrom.empty()) text += "\n" + (ui ? arFormat("Valid from: %s", card.validFrom.c_str()) : "Valid from: " + String(card.validFrom.c_str()));
+    String expires = card.validTo.empty() ? (ui ? arTr("Not supplied") : String("Not supplied")) : String(card.validTo.c_str());
+    text += "\n" + (ui ? arFormat("Expires: %s", expires.c_str()) : "Expires: " + expires);
     return text;
 }
 } // namespace
@@ -213,7 +215,7 @@ void EMVReader::displayCard(const emv::Card &card) {
     ScrollableTextArea area(
         1, BORDER_PAD_X, BORDER_PAD_Y, tftWidth - 2 * BORDER_PAD_X, tftHeight - BORDER_PAD_Y - 12, false, true
     );
-    area.fromString(cardText(card));
+    area.fromString(cardText(card, true));
     area.show(true);
     options = {
         {"Save", [this, card]() { saveCard(card); }},

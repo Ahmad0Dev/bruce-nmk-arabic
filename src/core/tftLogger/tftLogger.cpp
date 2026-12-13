@@ -2,6 +2,7 @@
 #include <esp32-hal-psram.h>
 #include <globals.h>
 #include <tftLogger.h>
+#include "core/display.h"
 
 /*
 AUXILIARY FUNCTIONS TO CREATE THE JSONS
@@ -64,13 +65,15 @@ void tft_logger::writeUint16(uint8_t *buffer, uint8_t &pos, uint16_t value) {
 }
 
 void tft_logger::setLogging(bool _log) {
+    // A draining serial worker still reads image paths. Keep its storage alive.
+    if (!_log && asyncSerialTask != nullptr) return;
     clearLog();
     if (_log) {
         size_t logBytes = sizeof(tftLog) * MAX_LOG_ENTRIES;
         size_t imageBytes = MAX_LOG_IMAGES * MAX_LOG_IMG_PATH;
         if (psramFound()) {
-            log = static_cast<tftLog *>(ps_malloc(logBytes));
-            images = static_cast<char (*)[MAX_LOG_IMG_PATH]>(ps_malloc(imageBytes));
+            if (!log) log = static_cast<tftLog *>(ps_malloc(logBytes));
+            if (!images) images = static_cast<char (*)[MAX_LOG_IMG_PATH]>(ps_malloc(imageBytes));
         }
         if (!log) log = static_cast<tftLog *>(malloc(logBytes));
         if (!images) images = static_cast<char (*)[MAX_LOG_IMG_PATH]>(malloc(imageBytes));
@@ -128,29 +131,40 @@ void tft_logger::asyncSerialTaskFunc(void *pv) {
             }
         }
     }
-    logger->asyncSerialTask = NULL;
     if (logger->asyncSerialQueue) {
         vQueueDelete(logger->asyncSerialQueue);
         logger->asyncSerialQueue = NULL;
     }
+    logger->asyncSerialTask = NULL;
     vTaskDelete(NULL);
 }
 
 void tft_logger::startAsyncSerial() {
-    if (async_serial) return;
-    async_serial = true;
+    if (async_serial || asyncSerialTask || asyncSerialQueue) return;
     setLogging(true);
+    if (!logging) return;
     asyncSerialQueue = xQueueCreate(MAX_LOG_ENTRIES, sizeof(tftLog));
-    getTftInfo();
+    if (!asyncSerialQueue) { setLogging(false); return; }
+    async_serial = true;
     // Can it work with 2048 bytes of heap??
-    xTaskCreate(asyncSerialTaskFunc, "async_serial", 4096, this, 1, &asyncSerialTask);
+    if (xTaskCreate(asyncSerialTaskFunc, "async_serial", 4096, this, 1, &asyncSerialTask) != pdPASS) {
+        async_serial = false;
+        vQueueDelete(asyncSerialQueue);
+        asyncSerialQueue = nullptr;
+        asyncSerialTask = nullptr;
+        setLogging(false);
+        return;
+    }
+    getTftInfo();
 }
 
 void tft_logger::stopAsyncSerial() {
-    if (!async_serial) return;
     async_serial = false;
+    // Never free buffers while a pending transfer can still read them. USB
+    // backpressure may delay completion; a later stop/start can retry safely.
+    const unsigned long started = millis();
+    while (asyncSerialTask && millis() - started < 2000) vTaskDelay(1);
     setLogging(false);
-    // task will exit on its own and clear handle
 }
 void tft_logger::getTftInfo() {
     uint8_t buffer[16];
@@ -495,6 +509,16 @@ void tft_logger::log_drawString(String s, tftFuncs fn, int32_t x, int32_t y) {
 }
 
 int16_t tft_logger::drawString(const String &string, int32_t x, int32_t y, uint8_t font) {
+    if (!isSleeping && arIsArabic(string)) {
+        const uint8_t datum = getTextDatum();
+        const int width = min((int)tftWidth, arTextWidth(string));
+        const int col = datum % 3;
+        if (col == 1) x -= width / 2;
+        else if (col == 2) x -= width;
+        if (datum >= 3 && datum < 6) y -= AR_LINE_H / 2;
+        else if (datum >= 6) y -= AR_LINE_H;
+        return arDrawLine(string, x, y, width, 2, currentTextColor(), currentTextBgColor());
+    }
     log_drawString(string, DRAWSTRING, x, y);
     int16_t r;
     if (isSleeping) return string.length();
@@ -504,6 +528,10 @@ int16_t tft_logger::drawString(const String &string, int32_t x, int32_t y, uint8
 }
 
 int16_t tft_logger::drawCentreString(const String &string, int32_t x, int32_t y, uint8_t font) {
+    if (!isSleeping && arIsArabic(string)) {
+        const int width = min((int)tftWidth, arTextWidth(string));
+        return arDrawLine(string, x - width / 2, y, width, 1, currentTextColor(), currentTextBgColor());
+    }
     log_drawString(string, DRAWCENTRESTRING, x, y);
     int16_t r;
     if (isSleeping) return string.length();
@@ -513,6 +541,10 @@ int16_t tft_logger::drawCentreString(const String &string, int32_t x, int32_t y,
 }
 
 int16_t tft_logger::drawRightString(const String &string, int32_t x, int32_t y, uint8_t font) {
+    if (!isSleeping && arIsArabic(string)) {
+        const int width = min((int)tftWidth, arTextWidth(string));
+        return arDrawLine(string, x - width, y, width, 0, currentTextColor(), currentTextBgColor());
+    }
     log_drawString(string, DRAWRIGHTSTRING, x, y);
     int16_t r;
     if (isSleeping) return string.length();
@@ -556,6 +588,10 @@ void tft_logger::log_print(String s) {
 }
 
 size_t tft_logger::print(const String &s) {
+    if (!isSleeping && arIsArabic(s)) {
+        printRawText(s);
+        return s.length();
+    }
     size_t totalPrinted = 0;
     int remaining = s.length();
     int offset = 0;

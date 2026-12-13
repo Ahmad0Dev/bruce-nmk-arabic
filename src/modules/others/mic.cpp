@@ -234,6 +234,10 @@ void mic_test_one_task() {
 
     while (1) {
         fft_config_t *plan = fft_init(FFT_SIZE, FFT_REAL, FFT_FORWARD, NULL, NULL);
+        if (!plan) {
+            displayError("Fail to alloc buffers, exiting", true);
+            break;
+        }
         size_t bytesread;
         i2s_channel_read(i2s_chan, (char *)i2s_buffer, FFT_SIZE * sizeof(int16_t), &bytesread, portMAX_DELAY);
 
@@ -307,28 +311,26 @@ void mic_test() {
         gpio_hold_en(GPIO_NUM_0);
     }
     Serial.println("Mic Spectrum start");
-    InitI2SMicroPhone();
-    // Alloc buffers in PSRAM if available
-    if (psramFound()) {
-        i2s_buffer = (int16_t *)ps_malloc(FFT_SIZE * sizeof(int16_t));
-        fftHistory = (uint8_t *)ps_malloc(HISTORY_LEN * SPECTRUM_HEIGHT);
-    } else {
-        i2s_buffer = (int16_t *)malloc(FFT_SIZE * sizeof(int16_t));
-        fftHistory = (uint8_t *)malloc(HISTORY_LEN * SPECTRUM_HEIGHT);
-    }
-    if (!i2s_buffer || !fftHistory) {
-        displayError("Fail to alloc buffers, exiting", true);
-        return;
-    }
+    do {
+        if (!InitI2SMicroPhone()) break;
+        // Every allocation/init failure joins the same owned-resource cleanup.
+        if (psramFound()) {
+            i2s_buffer = (int16_t *)ps_malloc(FFT_SIZE * sizeof(int16_t));
+            fftHistory = (uint8_t *)ps_malloc(HISTORY_LEN * SPECTRUM_HEIGHT);
+        } else {
+            i2s_buffer = (int16_t *)malloc(FFT_SIZE * sizeof(int16_t));
+            fftHistory = (uint8_t *)malloc(HISTORY_LEN * SPECTRUM_HEIGHT);
+        }
+        if (!i2s_buffer || !fftHistory) {
+            displayError("Fail to alloc buffers, exiting", true);
+            break;
+        }
+        memset(fftHistory, 0, HISTORY_LEN * SPECTRUM_HEIGHT);
+        mic_test_one_task();
+    } while (false);
 
-    memset(fftHistory, 0, HISTORY_LEN * SPECTRUM_HEIGHT);
-
-    mic_test_one_task();
-
-    free(i2s_buffer);
-    free(fftHistory);
-    i2s_buffer = nullptr;
-    fftHistory = nullptr;
+    if (i2s_buffer) { free(i2s_buffer); i2s_buffer = nullptr; }
+    if (fftHistory) { free(fftHistory); fftHistory = nullptr; }
 
     delay(10);
     if (deinitMicroPhone()) Serial.println("Fail disabling I2S Driver");
@@ -574,54 +576,24 @@ void mic_record_app() {
         int contentY = yPos + (ITEM_HEIGHT - TEXT_SIZE_LARGE * 8) / 2;
         int rightMargin = 15;
 
-        switch (itemIndex) {
-            case ITEM_TIME: {
-                tft.setCursor(MARGIN + 2, contentY);
-                tft.print("Time:");
-
-                int unitX = tftWidth - MARGIN - rightMargin;
-
-                if (time_seconds == 0) {
-                    const char *infText = (tftWidth > 200) ? "Unlim" : "INF";
-                    int textWidth = strlen(infText) * 6 * TEXT_SIZE_LARGE;
-                    tft.setCursor(unitX + 6 * TEXT_SIZE_LARGE - textWidth, contentY);
-                    if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                    tft.print(infText);
-                } else {
-                    char timeStr[8];
-                    snprintf(timeStr, sizeof(timeStr), "%d", time_seconds);
-                    int numWidth = strlen(timeStr) * 6 * TEXT_SIZE_LARGE;
-                    tft.setCursor(unitX - numWidth, contentY);
-                    tft.print(timeStr);
-                    tft.print("s");
-                }
-                break;
-            }
-            case ITEM_GAIN: {
-                tft.setCursor(MARGIN + 2, contentY);
-                tft.print("Gain:");
-                tft.setCursor(tftWidth - MARGIN - 50, contentY);
-                tft.print(gain_value, 1);
-                tft.print("x");
-                break;
-            }
-            case ITEM_STEALTH: {
-                tft.setCursor(MARGIN + 2, contentY);
-                tft.print("Stealth:");
-                tft.setCursor(tftWidth - MARGIN - 35, contentY);
-                tft.print(stealth_enabled ? "ON" : "OFF");
-                break;
-            }
-            case ITEM_START: {
-                uint16_t btnColor = isSelected ? TFT_RED : TFT_DARKGREY;
-                tft.fillRoundRect(MARGIN, yPos, tftWidth - 2 * MARGIN, BUTTON_HEIGHT, 8, btnColor);
-                tft.setTextColor(TFT_WHITE, btnColor);
-                const char *btnText = (tftWidth > 200) ? "START REC" : "START";
-                int textWidth = strlen(btnText) * 6 * TEXT_SIZE_LARGE;
-                tft.setCursor((tftWidth - textWidth) / 2, yPos + (BUTTON_HEIGHT - TEXT_SIZE_LARGE * 8) / 2);
-                tft.print(btnText);
-                break;
-            }
+        if (itemIndex == ITEM_START) {
+            uint16_t bg = isSelected ? TFT_RED : TFT_DARKGREY;
+            tft.fillRoundRect(MARGIN, yPos, tftWidth - 2 * MARGIN, BUTTON_HEIGHT, 8, bg);
+            tft.setTextColor(TFT_WHITE, bg);
+            drawUiString("START REC", MARGIN, yPos + (BUTTON_HEIGHT - 18) / 2, tftWidth - 2 * MARGIN, 1);
+        } else {
+            String label, value;
+            if (itemIndex == ITEM_TIME) {
+                label = "Time:";
+                value = time_seconds == 0 ? arTr("Unlimited") : arFormat("%d s", time_seconds);
+            } else if (itemIndex == ITEM_GAIN) { label = "Gain:"; value = String(gain_value, 1) + "x"; }
+            else { label = "Stealth:"; value = stealth_enabled ? "ON" : "OFF"; }
+            const int half = (tftWidth - 2 * MARGIN) / 2;
+            drawUiString(label, arUI() ? tftWidth / 2 : MARGIN + 2, yPos + (ITEM_HEIGHT - 18) / 2,
+                         half - 4, arUI() ? 0 : 2);
+            if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
+            drawUiString(value, arUI() ? MARGIN + 2 : tftWidth / 2, yPos + (ITEM_HEIGHT - 18) / 2,
+                         half - 4, arUI() ? 2 : 0);
         }
     };
 
@@ -633,14 +605,14 @@ void mic_record_app() {
     tft.setTextColor(bruceConfig.bgColor, bruceConfig.priColor);
     tft.setTextSize(TEXT_SIZE_LARGE);
     tft.setCursor(MARGIN, (HEADER_HEIGHT - (TEXT_SIZE_LARGE * 8)) / 2);
-    tft.println("MIC RECORDER");
+    drawUiString("MIC RECORDER", MARGIN, (HEADER_HEIGHT - 18) / 2, tftWidth - 2 * MARGIN, 1);
 
     // Footer Instructions (Static)
     if (tftHeight > 200) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         tft.setTextSize(TEXT_SIZE_SMALL);
         tft.setCursor(MARGIN, tftHeight - 15);
-        tft.print("NAV: ^v | EDIT: Sel | REC: Start");
+        drawUiString("NAV: ^v | EDIT: Sel | REC: Start", MARGIN, tftHeight - 20, tftWidth - 2 * MARGIN, 1);
     }
 
     // Draw all the elements for the first time
@@ -782,7 +754,7 @@ void mic_record_app() {
             const char *headerText = (tftWidth > 200) ? "● RECORDING" : "● REC";
             int headerWidth = strlen(headerText) * 6 * ((tftWidth > 200) ? 2 : 1);
             tft.setCursor((tftWidth - headerWidth) / 2, (REC_HEADER_HEIGHT - 16) / 2);
-            tft.print(headerText);
+            drawUiString("RECORDING", MARGIN, 6, tftWidth - 2 * MARGIN, 1);
 
             // ===== STATIC INFO (Gain, Filename, Instructions) =====
             const int INFO_START_Y = REC_HEADER_HEIGHT + 10;
@@ -791,23 +763,11 @@ void mic_record_app() {
 
             // Gain
             tft.setCursor(MARGIN, INFO_START_Y);
-            tft.print("Gain: ");
-            tft.print(gain_value, 1);
-            tft.print("x");
+            drawUiString(arFormat("Gain: %.1fx", gain_value), MARGIN, INFO_START_Y, tftWidth - 2 * MARGIN, 1);
 
-            // Filename (truncated if too long)
-            tft.setCursor(MARGIN, INFO_START_Y + 12);
-            const char *displayName = filename;
-            int nameLen = strlen(filename);
-            if (nameLen > (tftWidth / 6)) {
-                displayName = filename + (nameLen - (tftWidth / 6) + 3);
-                tft.print("...");
-            }
-            tft.print(displayName);
-
-            // Stop instructions
-            tft.setCursor(MARGIN, INFO_START_Y + 24);
-            tft.print("Press SEL to stop");
+            // The recorded filename is data; the raw display layer shapes UTF-8 without translating it.
+            tft.drawString(String(filename), MARGIN, INFO_START_Y + 20, 1);
+            drawUiString("Press SEL to stop", MARGIN, INFO_START_Y + 40, tftWidth - 2 * MARGIN, 1);
         }
 
         uint32_t max_ms = mic_config.record_time_ms;
@@ -868,7 +828,7 @@ void mic_record_app() {
                         const char *label = (time_seconds == 0) ? "Elapsed" : "Elapsed / Total";
                         int labelWidth = strlen(label) * 6;
                         tft.setCursor((tftWidth - labelWidth) / 2, TIMER_Y + TIMER_SIZE * 8 + 5);
-                        tft.print(label);
+                        drawUiString(label, MARGIN, TIMER_Y + TIMER_SIZE * 8 + 5, tftWidth - 2 * MARGIN, 1);
                     }
                 }
             }

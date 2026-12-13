@@ -676,10 +676,10 @@ void stationDeauth(Host host, const uint8_t *apBssidIn) {
             cont = 0;
             tmp = millis();
             tft.fillRect(tftWidth - 100, tftHeight - 40, 100, 40, TFT_BLACK);
-            tft.drawRightString(String(fps) + " fps", tftWidth - 12, tftHeight - 36, 1);
-            tft.drawRightString("Total: " + String(total_frames), tftWidth - 12, tftHeight - 20, 1);
-            if (storm_active) { tft.drawRightString("STORM", tftWidth - 12, tftHeight - 56, 1); }
-            if (has_multiple_bands) { tft.drawRightString("MULTI-BAND", tftWidth - 12, tftHeight - 72, 1); }
+            tft.drawRightString(String(fps) + " fps", tftWidth - 12, tftHeight - 40, 1);
+            tft.drawRightString(arFormat("Total: %s", String(total_frames).c_str()), tftWidth - 12, tftHeight - 20, 1);
+            if (storm_active) { tft.drawRightString(arTr("STORM"), tftWidth - 12, tftHeight - 60, 1); }
+            if (has_multiple_bands) { tft.drawRightString(arTr("MULTI-BAND"), tftWidth - 12, tftHeight - 80, 1); }
         }
     }
 
@@ -792,8 +792,8 @@ void runDeauthAll(uint8_t *targetMAC, int channel) {
         if (millis() - start_time > 2000) {
             start_time = millis();
             tft.fillRect(tftWidth - 100, tftHeight - 40, 100, 40, TFT_BLACK);
-            tft.drawRightString("Total: " + String(total_frames), tftWidth - 12, tftHeight - 20, 1);
-            if (storm_active) { tft.drawRightString("STORM", tftWidth - 12, tftHeight - 56, 1); }
+            tft.drawRightString(arFormat("Total: %s", String(total_frames).c_str()), tftWidth - 12, tftHeight - 20, 1);
+            if (storm_active) { tft.drawRightString(arTr("STORM"), tftWidth - 12, tftHeight - 60, 1); }
         }
     }
 
@@ -981,8 +981,8 @@ void runDeauthTargetList(const std::vector<Host> &targets, uint8_t *targetMAC, i
         if (millis() - start_time > 2000) {
             start_time = millis();
             tft.fillRect(tftWidth - 100, tftHeight - 40, 100, 40, TFT_BLACK);
-            tft.drawRightString("Total: " + String(total_frames), tftWidth - 12, tftHeight - 20, 1);
-            if (storm_active) { tft.drawRightString("STORM", tftWidth - 12, tftHeight - 56, 1); }
+            tft.drawRightString(arFormat("Total: %s", String(total_frames).c_str()), tftWidth - 12, tftHeight - 20, 1);
+            if (storm_active) { tft.drawRightString(arTr("STORM"), tftWidth - 12, tftHeight - 60, 1); }
         }
     }
 

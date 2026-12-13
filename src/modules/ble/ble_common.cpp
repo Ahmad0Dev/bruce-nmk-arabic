@@ -59,6 +59,8 @@ class MyCallbacks : public BLECharacteristicCallbacks {
     NimBLEAttValue data;
     void onWrite(NimBLECharacteristic *pCharacteristic) { data = pCharacteristic->getValue(); }
 };
+// NimBLE characteristics borrow their callback; they never delete it.
+static MyCallbacks g_rxCallbacks;
 
 uint8_t sta_mac[6];
 char strID[18];
@@ -67,14 +69,14 @@ char strAddl[200];
 void ble_info(const String &name, const String &address, const String &signal) {
     drawMainBorder();
     tft.setTextColor(bruceConfig.priColor);
-    int rowStep = LH * FP + 10;
+    int rowStep = max(AR_LINE_H + 4, LH * FP + 10);
     int row1Y = BORDER_PAD_Y + FM * LH + 4;
-    tft.drawCentreString("-=Information=-", tftWidth / 2, BORDER_PAD_Y, SMOOTH_FONT);
-    tft.drawString("Name: " + name, BORDER_PAD_X, row1Y);
-    tft.drawString("Adresse: " + address, BORDER_PAD_X, row1Y + rowStep);
-    tft.drawString("Signal: " + String(signal) + " dBm", BORDER_PAD_X, row1Y + 2 * rowStep);
+    drawUiString("-=Information=-", BORDER_PAD_X, BORDER_PAD_Y, tftWidth - 2 * BORDER_PAD_X, 1);
+    tft.drawString(arFormat("Name: %s", name.c_str()), BORDER_PAD_X, row1Y);
+    tft.drawString(arFormat("Address: %s", address.c_str()), BORDER_PAD_X, row1Y + rowStep);
+    tft.drawString(arFormat("Signal: %s dBm", signal.c_str()), BORDER_PAD_X, row1Y + 2 * rowStep);
     tft.drawCentreString(
-        "   Press " + String(BTN_ALIAS) + " to act", tftWidth / 2, tftHeight - BORDER_PAD_X - LH * FP, 1
+        arFormat("Press %s to act", String(BTN_ALIAS).c_str()), tftWidth / 2, tftHeight - BORDER_PAD_X - AR_LINE_H, 1
     );
 
     delay(300);
@@ -382,7 +384,7 @@ bool initBLEServer() {
         displayError("Failed to create RX characteristic");
         return false;
     }
-    pRxCharacteristic->setCallbacks(new MyCallbacks());
+    pRxCharacteristic->setCallbacks(&g_rxCallbacks);
 
     return true;
 }

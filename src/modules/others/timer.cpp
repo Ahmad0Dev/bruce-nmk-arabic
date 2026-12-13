@@ -208,11 +208,11 @@ void Timer::playAlarmPattern() {
 
     tft.setTextSize(FM);
     tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-    tft.drawCentreString("TIME'S UP!", timerX, timerY - LH, 1);
+    drawUiString("TIME'S UP!", 4, timerY - 18, tftWidth - 8, 1);
 
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.drawCentreString("Press SEL or BACK to stop", timerX, timerY + (2 * LH), 1);
+    drawUiString("Press SEL or BACK to stop", 4, timerY + 12, tftWidth - 8, 1);
 
     // Alarm pattern loop - continues until user stops it
     while (true) {
@@ -276,18 +276,18 @@ void Timer::drawSoundOption(bool highlight) {
     uint16_t statusColor = playSoundOnFinish ? TFT_GREEN : TFT_RED;
 
     // Clear the line first
-    tft.fillRect(BORDER_PAD_X, optionY, tftWidth - BORDER_PAD_X * 2, LH + 2, bruceConfig.bgColor);
+    tft.fillRect(BORDER_PAD_X, optionY, tftWidth - BORDER_PAD_X * 2, 20, bruceConfig.bgColor);
 
     // Build the option text
     char optionText[32];
     snprintf(optionText, sizeof(optionText), "Play sound: %s", playSoundOnFinish ? "ON" : "OFF");
 
     tft.setTextColor(textColor, bruceConfig.bgColor);
-    tft.drawCentreString(optionText, timerX, optionY, 1);
+    drawUiString(optionText, 4, optionY, tftWidth - 8, 1);
 
     // Optional: Draw a small indicator if highlighted
     if (highlight) {
-        int indicatorY = optionY + LH + 2;
+        int indicatorY = optionY + 19;
         int textWidth = strlen(optionText) * LW;
         int startX = timerX - (textWidth / 2);
         int endX = timerX + (textWidth / 2);

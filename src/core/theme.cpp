@@ -32,7 +32,7 @@ bool BruceTheme::openThemeFile(FS *fs, String filepath, bool overwriteConfigSett
     // Deserialize the JSON document
     JsonDocument jsonDoc;
     if (deserializeJson(jsonDoc, file)) {
-        displayError("5", true);
+        displayError("Invalid theme file", true);
         log_e("THEME: %s. Using default theme", "Failed reading theme file");
         removeTheme();
         return false;

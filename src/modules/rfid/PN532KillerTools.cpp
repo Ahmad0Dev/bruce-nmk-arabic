@@ -10,6 +10,7 @@
 #include "globals.h"
 #include "hal/gpio_hal.h"
 #include "modules/others/audio.h"
+#include "modules/ble/ble_common.h"
 #include "soc/gpio_reg.h"
 #include <NimBLEDevice.h>
 #include <WiFi.h>
@@ -35,9 +36,10 @@ extern bool bleDataTransferEnabled;
 PN532KillerTools::PN532KillerTools() { setup(); }
 
 PN532KillerTools::~PN532KillerTools() {
+    disableBleDataTransfer(false);
+    if (_udpEnabled) disableUdpDataTransfer();
+    if (_tcpEnabled) disableTcpDataTransfer();
     _pn532Killer.close();
-    disableBleDataTransfer();
-    if (bleDataTransferEnabled) { disableBleDataTransfer(); }
 }
 
 void PN532KillerTools::setup() {
@@ -88,13 +90,10 @@ void PN532KillerTools::displayInitialScreen() {
     String line2 = "via UART port.";
     String line3 = "Press OK to check device type.";
 
-    int leftX = (tftWidth - line1.length() * 6 * FP) / 2;
-    tft.setCursor(leftX, baseY);
-    tft.println(line1);
-    tft.setCursor(leftX, baseY + FP * 12);
-    tft.println(line2);
-    tft.setCursor(leftX, baseY + FP * 24);
-    tft.println(line3);
+    baseY = BORDER_PAD_Y + AR_LINE_H + 6;
+    drawUiString(line1, margin, baseY, tftWidth - 2 * margin, 1);
+    drawUiString(line2, margin, baseY + AR_LINE_H + 3, tftWidth - 2 * margin, 1);
+    drawUiString(line3, margin, baseY + 2 * (AR_LINE_H + 3), tftWidth - 2 * margin, 1);
 
     delay(200);
 }
@@ -418,6 +417,7 @@ void PN532KillerTools::mainMenu() {
     } else {
         netLabel = "BLE/TCP/UDP";
     }
+    if (netLabel.startsWith("Net(")) netLabel = arFormat("Network %s", netLabel.substring(3).c_str());
     options.push_back({netLabel.c_str(), [&]() { netMenu(); }});
     // check device
     options.push_back({"Reset", [&]() { resetDevice(); }});
@@ -455,6 +455,7 @@ void PN532KillerTools::failedInitMenu() {
     } else {
         netLabel = "BLE/TCP/UDP";
     }
+    if (netLabel.startsWith("Net(")) netLabel = arFormat("Network %s", netLabel.substring(3).c_str());
     options.push_back({netLabel.c_str(), [&]() { netMenu(); }});
     options.push_back({"Reset", [&]() {
                            resetDevice(false);
@@ -678,21 +679,15 @@ void PN532KillerTools::setEmulatorNextSlot(bool reverse, bool redrawTypeName) {
             default: typeName = "Unknown"; break;
         }
         tft.setCursor(tftWidth / 2 - 20, tftHeight / 2 + 5);
-        tft.print(typeName);
+        drawUiString(typeName, tftWidth / 2 - 20, tftHeight / 2 + 5, tftWidth / 2 + 10, 2);
     }
 
-    String slotText = String(_pn532Killer.tagIndex + 1) + "/8";
     int slotLabelX = tftWidth / 2 - 20;
     int slotLabelY = tftHeight / 2 + FM * 10 + 5;
     tft.setTextSize(FM);
-    tft.setCursor(slotLabelX, slotLabelY);
-    tft.print("Slot: ");
-    int slotTextX = tft.getCursorX();
-    int slotTextY = slotLabelY;
-
-    tft.fillRect(slotTextX, slotTextY, 40, FM * 10, TFT_BLACK);
-    tft.setCursor(slotTextX, slotTextY);
-    tft.print(slotText);
+    const int slotWidth = tftWidth - slotLabelX - 10;
+    tft.fillRect(slotLabelX, slotLabelY, slotWidth, max(AR_LINE_H, FM * 10), bruceConfig.bgColor);
+    drawUiString(arFormat("Slot: %u/8", (unsigned)(_pn532Killer.tagIndex + 1)), slotLabelX, slotLabelY, slotWidth, 2);
 }
 
 class RxCharacteristicCallbacks : public NimBLECharacteristicCallbacks {
@@ -730,11 +725,21 @@ public:
 };
 
 bool PN532KillerTools::enableBleDataTransfer() {
-    if (bleDataTransferEnabled) return true;
+    if (_bleOwned && bleDataTransferEnabled) return true;
+    if (!stopBLEStack()) {
+        displayError("Failed to init BLE");
+        return false;
+    }
+    _bleOwned = true; // Includes partial initialization, before the enabled flag is set.
 
-    BLEDevice::init("BRUCE-PN532-BLE");
+    if (!BLEDevice::init("BRUCE-PN532-BLE")) {
+        disableBleDataTransfer(false);
+        displayError("Failed to init BLE");
+        return false;
+    }
     pServer = BLEDevice::createServer();
     if (!pServer) {
+        disableBleDataTransfer(false);
         displayError("BLE Server Fail");
         return false;
     }
@@ -744,6 +749,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
 
     pService = pServer->createService("0000fff0-0000-1000-8000-00805f9b34fb");
     if (!pService) {
+        disableBleDataTransfer(false);
         displayError("BLE Service Fail");
         return false;
     }
@@ -753,6 +759,7 @@ bool PN532KillerTools::enableBleDataTransfer() {
     );
 
     if (!pTxCharacteristic) {
+        disableBleDataTransfer(false);
         displayError("BLE TX Fail");
         return false;
     }
@@ -762,22 +769,38 @@ bool PN532KillerTools::enableBleDataTransfer() {
     );
 
     if (!pRxCharacteristic) {
+        disableBleDataTransfer(false);
         displayError("BLE RX Fail");
         return false;
     }
 
     // Log and forward any writes from client to UART
-    pRxCharacteristic->setCallbacks(new RxCharacteristicCallbacks());
+    // NimBLE characteristics borrow callbacks; this callback has no mutable state.
+    static RxCharacteristicCallbacks rxCallbacks;
+    pRxCharacteristic->setCallbacks(&rxCallbacks);
 
     // Optional: also set callback on TX to detect client writing wrong characteristic
-    pTxCharacteristic->setCallbacks(new RxCharacteristicCallbacks());
+    pTxCharacteristic->setCallbacks(&rxCallbacks);
 
-    pService->start();
+    if (!pService->start()) {
+        disableBleDataTransfer(false);
+        displayError("BLE Service Fail");
+        return false;
+    }
 
     // Configure advertising
     BLEAdvertising *pAdvertising = pServer->getAdvertising();
+    if (!pAdvertising) {
+        disableBleDataTransfer(false);
+        displayError("BLE Server Fail");
+        return false;
+    }
     pAdvertising->addServiceUUID(pService->getUUID());
-    pAdvertising->start();
+    if (!pAdvertising->start()) {
+        disableBleDataTransfer(false);
+        displayError("BLE Server Fail");
+        return false;
+    }
 
     bleDataTransferEnabled = true;
     displayInfo("BLE Enabled");
@@ -785,23 +808,16 @@ bool PN532KillerTools::enableBleDataTransfer() {
     return true;
 }
 
-bool PN532KillerTools::disableBleDataTransfer() {
-    if (!bleDataTransferEnabled) return true;
-
-    if (pServer) {
-        pServer->getAdvertising()->stop();
-        BLEDevice::deinit();
+bool PN532KillerTools::disableBleDataTransfer(bool showStatus) {
+    if (!_bleOwned) return true;
+    // The shared helper preserves handles when stopping fails and deletes the
+    // server-owned services/server callback only after the host has stopped.
+    if (!stopBLEStack()) return false;
+    _bleOwned = false;
+    if (showStatus) {
+        displayInfo("BLE Disabled");
+        delay(100);
     }
-
-    pServer = nullptr;
-    pService = nullptr;
-    pTxCharacteristic = nullptr;
-    pRxCharacteristic = nullptr;
-
-    bleDataTransferEnabled = false;
-    BLEConnected = false;
-    displayInfo("BLE Disabled");
-    delay(100);
     return true;
 }
 
@@ -845,7 +861,7 @@ bool PN532KillerTools::enableUdpDataTransfer() {
     tft.setCursor(margin, baseY);
     tft.print(ipLine);
     tft.setCursor(margin, baseY + FM * 12);
-    tft.print(portLine);
+    drawUiString(portLine, margin, baseY + max(AR_LINE_H, FM * 12), blockW, 2);
     printCenterFootnote("Waiting for UDP client...");
 
     delay(150);
@@ -886,7 +902,7 @@ bool PN532KillerTools::enableTcpDataTransfer() {
     tft.setCursor(margin, baseY);
     tft.print(String("TCP:") + ip.toString());
     tft.setCursor(margin, baseY + FM * 12);
-    tft.print("Port: 18889");
+    drawUiString("Port: 18889", margin, baseY + max(AR_LINE_H, FM * 12), tftWidth - 2 * margin, 2);
     printCenterFootnote("Waiting TCP client...");
     delay(150);
     return true;

@@ -33,8 +33,9 @@ void SpectrumPlot::buildGeometry() {
     }
 
     int top = BORDER_PAD_Y + 8 * FM + 2; // just below the title
-    _footY = tftHeight - 8 * FP - 8;
-    _lblY = _footY - 8 * FP - 2;
+    const int rowHeight = arUI() ? max(AR_LINE_H, 8 * FP) : 8 * FP;
+    _footY = tftHeight - rowHeight - 8;
+    _lblY = _footY - rowHeight - 2;
 
     int avail = _lblY - top - 2;
     if (avail < 20) { // no room for the ruler
@@ -198,12 +199,13 @@ void SpectrumPlot::pushRow(const uint8_t *env) {
 void SpectrumPlot::ruler(const int *cols, const String *labels, int count, int highlight) {
     if (!_ok || _lblY < 0 || !cols || !labels) return;
 
-    int h = 8 * FP;
+    int h = arUI() ? max(AR_LINE_H, 8 * FP) : 8 * FP;
     tft.fillRect(_plotL, _lblY - 1, _plotW, h + 2, _bg);
     tft.setTextSize(FP);
 
     for (int i = 0; i < count; i++) {
-        int w = labels[i].length() * FP * LW;
+        const String label = arTrMsg(labels[i]);
+        int w = arIsArabic(label) ? arTextWidth(label) : tft.textWidth(label);
         int tx = _plotL + cols[i] - w / 2;
         // keep edge labels inside the plot
         if (tx < _plotL) tx = _plotL;
@@ -215,19 +217,16 @@ void SpectrumPlot::ruler(const int *cols, const String *labels, int count, int h
         } else {
             tft.setTextColor(_label, _bg);
         }
-        tft.drawString(labels[i], tx, _lblY, 1);
+        drawUiString(label, tx, _lblY, w, 2);
     }
 }
 
 void SpectrumPlot::status(const String &text, bool alert) {
     if (!_ok || _footY < 0) return;
 
-    tft.fillRect(_plotL, _footY, _plotW, 8 * FP, _bg);
+    tft.fillRect(_plotL, _footY, _plotW, arUI() ? max(AR_LINE_H, 8 * FP) : 8 * FP, _bg);
     tft.setTextSize(FP);
     tft.setTextColor(alert ? alertColor() : _label, _bg);
 
-    String s = text;
-    int maxChars = _plotW / (FP * LW);
-    if ((int)s.length() > maxChars) s = s.substring(0, maxChars);
-    tft.drawString(s, _plotL, _footY, 1);
+    drawUiString(text, _plotL, _footY, _plotW, 2);
 }

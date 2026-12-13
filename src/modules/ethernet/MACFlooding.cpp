@@ -34,13 +34,14 @@
 #include <lwip/sys.h>
 #include <lwip/timeouts.h>
 
-MACFlooding::MACFlooding() {
+MACFlooding::MACFlooding() : p(nullptr), netif(nullptr), ethernet_frame(nullptr) {
     setup();
+    if (!p || !netif) return;
     show_gui();
     loop();
 }
 
-MACFlooding::~MACFlooding() { pbuf_free(p); }
+MACFlooding::~MACFlooding() { if (p) pbuf_free(p); }
 
 void MACFlooding::show_gui() {
     drawMainBorderWithTitle("MAC Flooding");

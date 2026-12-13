@@ -106,7 +106,7 @@ void ARPSpoofer::loop() {
             sendARPPacket(gatewayIP, gatewayMAC, victimIP, myMAC, pcapFile);
             tmp = millis();
             count++;
-            tft.drawRightString("Spoofed " + String(count) + " times", tftWidth - 12, tftHeight - 16, 1);
+            tft.drawRightString(arFormat("Spoofed %s times", String(count).c_str()), tftWidth - 12, tftHeight - AR_LINE_H - 4, 1);
         }
         vTaskDelay(pdMS_TO_TICKS(1));
     }

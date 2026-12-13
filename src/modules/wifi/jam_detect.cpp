@@ -105,7 +105,7 @@ void jam_detect_setup() {
 
     jd_start_wifi();
     view.commit(lvl, JD_CHANNELS[0]);
-    view.status("CH" + String(JD_CHANNELS[0]) + " scanning  thr" + String(threshold) + "/s");
+    view.status(arFormat("CH%u scanning thr%u/s", (unsigned)JD_CHANNELS[0], (unsigned)threshold));
 
     for (;;) {
         if (returnToMenu) break;
@@ -178,12 +178,11 @@ void jam_detect_setup() {
         view.commit(lvl, ch);
         if (attackCh >= 0) {
             view.status(
-                "! ATTACK CH" + String(attackCh) + " " + String(dps[attackCh]) + "/s  thr" +
-                    String(threshold),
+                arFormat("! ATTACK CH%d %u/s thr%u", attackCh, (unsigned)dps[attackCh], (unsigned)threshold),
                 true
             );
         } else {
-            view.status("CH" + String(ch) + " clear  thr" + String(threshold) + "/s  UP/DN");
+            view.status(arFormat("CH%u clear thr%u/s UP/DN", (unsigned)ch, (unsigned)threshold));
         }
 
         idx = (idx + 1) % JD_NCH;

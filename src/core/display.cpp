@@ -210,6 +210,114 @@ static std::vector<String> arWrap(const String &text, int maxW) {
 }
 // =========================================================
 
+// Translate the template before inserting user/protocol data. Never translate arguments.
+String arFormatV(const char *format, va_list args) {
+    String translated(format);
+    char exact[400];
+    if (arUI() && arLookup(format, exact, sizeof(exact))) translated = exact;
+    else if (arUI()) {
+        // Fallback lookup may trim the key; preserve the format's whitespace/newlines.
+        String key(format);
+        key.trim();
+        const String value = arTr(key);
+        if (value != key) {
+            size_t first = 0, last = strlen(format);
+            auto space = [](char c) { return c == ' ' || c == '\t' || c == '\r' || c == '\n'; };
+            while (first < last && space(format[first])) ++first;
+            while (last > first && space(format[last - 1])) --last;
+            translated = String(format).substring(0, first) + value + String(format).substring(last);
+        }
+    }
+    char buffer[1024];
+    const int length = vsnprintf(buffer, sizeof(buffer), translated.c_str(), args);
+    if (length < 0) return String();
+    if (length >= sizeof(buffer)) {
+        // Inspect the final scalar before accepting a bounded vsnprintf result. The generic
+        // UTF-8 decoder intentionally consumes invalid bytes, so cannot detect truncation here.
+        const size_t used = sizeof(buffer) - 1;
+        size_t tail = used;
+        while (tail && ((uint8_t)buffer[tail - 1] & 0xC0) == 0x80) --tail;
+        if (tail) {
+            --tail;
+            const uint8_t lead = buffer[tail];
+            const size_t required = lead >= 0xF0 ? 4 : lead >= 0xE0 ? 3 : lead >= 0xC0 ? 2 : 1;
+            if (used - tail < required) buffer[tail] = '\0';
+        }
+    }
+    return String(buffer);
+}
+
+String arFormat(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    String result = arFormatV(format, args);
+    va_end(args);
+    return result;
+}
+
+static std::vector<String> arWrapExact(const String &text, int width) {
+    std::vector<String> rows;
+    size_t start = 0;
+    while (start < text.length()) {
+        size_t end = start, count = 0;
+        while (end < text.length()) {
+            const size_t next = max(end + 1, arUtf8Next(text.c_str(), end));
+            if (end > start && (arTextWidth(text.substring(start, next)) > width || count >= AR_MAX_CP)) break;
+            end = next;
+            ++count;
+        }
+        rows.push_back(text.substring(start, end));
+        start = end;
+    }
+    return rows;
+}
+
+static void uiWrite(const String &text, bool translate) {
+    // Treat each explicit newline separately: dictionary trimming must not remove line breaks.
+    size_t start = 0;
+    while (start < text.length()) {
+        int end = text.indexOf('\n', start);
+        const bool newline = end >= 0;
+        if (!newline) end = text.length();
+        String line = text.substring(start, end);
+        if (translate) line = arTrMsg(line);
+        if (arIsArabic(line)) {
+            const int x = max(0, (int)tft.getCursorX());
+            int y = tft.getCursorY();
+            const int available = tftWidth - x;
+            if (available <= 0) return;
+            const auto rows = arWrapExact(line, available);
+            for (size_t i = 0; i < rows.size(); ++i) {
+                if (y + AR_LINE_H > tftHeight) return;
+                const int width = min(available, arTextWidth(rows[i]));
+                const int drawn = arDrawLine(rows[i], x, y, width, 2,
+                                             tft.getTextColor(), tft.getTextBgColor());
+                if (i + 1 < rows.size()) y += AR_LINE_H;
+                else tft.setCursor(newline ? 0 : x + drawn, y + (newline ? AR_LINE_H : 0));
+            }
+        } else {
+            tft.print(line);
+            if (newline) {
+                // Keep UI rows tall enough when the following row contains Arabic.
+                const int h = arUI() ? max(AR_LINE_H, (int)tft.fontHeight()) : tft.fontHeight();
+                tft.setCursor(0, tft.getCursorY() + h);
+            }
+        }
+        start = end + 1;
+    }
+}
+
+void uiPrint(const String &text) { uiWrite(text, true); }
+void printRawText(const String &text) { uiWrite(text, false); }
+void uiPrintln(const String &text) { uiWrite(text + "\n", true); }
+void uiPrintf(const char *format, ...) {
+    va_list args;
+    va_start(args, format);
+    const String result = arFormatV(format, args);
+    va_end(args);
+    uiWrite(result, false);
+}
+
 uint8_t mainMenuGridColumns = 0;
 bool (*gridPageTapHandler)(int x, int y, int currentIndex, int &newIndex) = nullptr;
 
@@ -654,22 +762,18 @@ void setPadCursor(int16_t padx, int16_t pady) {
 }
 
 void padprintf(int16_t padx, const char *format, ...) {
-    char buffer[64];
     va_list args;
     va_start(args, format);
-    vsnprintf(buffer, sizeof(buffer), format, args);
+    const String text = arFormatV(format, args);
     va_end(args);
-
-    padprint(String(buffer), padx);
+    padprint(text, padx);
 }
 void padprintf(const char *format, ...) {
-    char buffer[64];
     va_list args;
     va_start(args, format);
-    vsnprintf(buffer, sizeof(buffer), format, args);
+    const String text = arFormatV(format, args);
     va_end(args);
-
-    padprint(String(buffer), 1);
+    padprint(text, 1);
 }
 
 void padprint(const String &s, int16_t padx) {

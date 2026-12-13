@@ -12,6 +12,7 @@
 
 #if !defined(LITE_VERSION)
 #include "BLE_Suite.h"
+#include "core/scrollableTextArea.h"
 #include "HFP_Exploit.h"
 #include "ble_common.h"
 #include "core/display.h"
@@ -1081,12 +1082,12 @@ HIDExploitEngine::forceHIDConnection(NimBLEAddress target, const String &deviceN
     result.attemptCount = attacks.size();
 
     for (size_t i = 0; i < attacks.size(); i++) {
-        showAttackProgress(String("Trying " + attacks[i].first + "...").c_str(), TFT_YELLOW);
+        showAttackProgress(arFormat("Trying %s...", arTr(attacks[i].first).c_str()).c_str(), TFT_YELLOW);
         if ((this->*attacks[i].second)(target, profile)) {
             result.success = true;
             result.method = attacks[i].first;
             result.attemptTime = millis();
-            showAttackProgress(String("Success with " + attacks[i].first).c_str(), TFT_GREEN);
+            showAttackProgress(arFormat("Success with %s", arTr(attacks[i].first).c_str()).c_str(), TFT_GREEN);
             break;
         }
         delay(300);
@@ -1354,24 +1355,24 @@ bool WhisperPairExploit::execute(NimBLEAddress target) {
 
     if (isVulnerable) {
         std::vector<String> lines = {
-            "WHISPERPAIR EXPLOIT SUCCESS!",
-            "Connection: " + connectionMethod,
-            "Handshake: " + String(handshakeOk ? "OK" : "FAILED"),
-            "Result: Device is VULNERABLE",
+            arTr("WHISPERPAIR EXPLOIT SUCCESS!"),
+            arTr("Connection: ") + connectionMethod,
+            arTr("Handshake: ") + String(handshakeOk ? arTr("OK") : arTr("FAILED")),
+            arTr("Result: Device is VULNERABLE"),
             "",
-            "Device may have memory",
-            "corruption or state confusion"
+            arTr("Device may have memory"),
+            arTr("corruption or state confusion")
         };
         showDeviceInfoScreen("EXPLOIT SUCCESS", lines, TFT_GREEN, TFT_BLACK);
         return true;
     } else {
         std::vector<String> lines = {
-            "WHISPERPAIR EXPLOIT",
-            "Connection: " + connectionMethod,
-            "Result: Device resisted",
+            arTr("WHISPERPAIR EXPLOIT"),
+            arTr("Connection: ") + connectionMethod,
+            arTr("Result: Device resisted"),
             "",
-            "Device may be patched or",
-            "has proper validation"
+            arTr("Device may be patched or"),
+            arTr("has proper validation")
         };
         showDeviceInfoScreen("EXPLOIT RESISTED", lines, TFT_RED, TFT_WHITE);
         return false;
@@ -2069,7 +2070,7 @@ bool HIDDuckyService::executeDuckyScript(NimBLEAddress target) {
         DuckyCommand cmd = commands[i];
         if (i % 5 == 0)
             showAttackProgress(
-                String("Executing command " + String(i + 1) + "/" + String(commands.size())).c_str(), TFT_BLUE
+                arFormat("Executing command %u/%u", (unsigned)i + 1, (unsigned)commands.size()).c_str(), TFT_BLUE
             );
 
         if (cmd.command == "DELAY") delay(cmd.delay_ms);
@@ -2265,7 +2266,7 @@ bool AuthBypassEngine::attemptSpoofConnection(NimBLEAddress target, const String
     AutoCleanup cleanup([]() { BLEStateManager::deinitBLE(true); });
 
     String spoofAddress = getSpoofAddress(targetName);
-    showAttackProgress(String("Spoofing as: " + spoofAddress).c_str(), TFT_CYAN);
+    showAttackProgress(arFormat("Spoofing as: %s", spoofAddress.c_str()).c_str(), TFT_CYAN);
 
     BLEStateManager::deinitBLE(true);
     delay(500);
@@ -2418,13 +2419,13 @@ bool MultiConnectionAttack::connectionFloodSingle(NimBLEAddress target, int time
 bool MultiConnectionAttack::connectionFlood(std::vector<NimBLEAddress> targets, int attemptsPerTarget) {
     AutoCleanup cleanup([]() { BLEStateManager::deinitBLE(true); });
 
-    if (!confirmAttack("WARNING: Connection flood may disrupt BLE. Continue?")) return false;
+    if (!requireSimpleConfirmation("WARNING: Connection flood may disrupt BLE. Continue?")) return false;
     showAttackProgress("Starting connection flood...", TFT_ORANGE);
 
     bool anySuccess = false;
     for (int attempt = 0; attempt < attemptsPerTarget; attempt++) {
         showAttackProgress(
-            String("Flood attempt " + String(attempt + 1) + "/" + String(attemptsPerTarget)).c_str(),
+            arFormat("Flood attempt %d/%d", attempt + 1, attemptsPerTarget).c_str(),
             TFT_YELLOW
         );
         for (auto &target : targets) {
@@ -2464,7 +2465,7 @@ bool MultiConnectionAttack::advertisingSpamSingle(NimBLEAddress target) {
 bool MultiConnectionAttack::advertisingSpam(std::vector<NimBLEAddress> targets) {
     AutoCleanup cleanup([]() { BLEStateManager::deinitBLE(true); });
 
-    if (!confirmAttack("WARNING: This will spam BLE ads. Continue?")) return false;
+    if (!requireSimpleConfirmation("WARNING: This will spam BLE ads. Continue?")) return false;
     showAttackProgress("Starting advertising spam...", TFT_ORANGE);
 
     const int SPAM_DURATION = 10000;
@@ -2477,14 +2478,14 @@ bool MultiConnectionAttack::advertisingSpam(std::vector<NimBLEAddress> targets) 
         spamCount++;
         if (spamCount % 10 == 0)
             showAttackProgress(
-                String("Spammed " + String(spamCount) + " advertisements").c_str(), TFT_YELLOW
+                arFormat("Spammed %d advertisements", spamCount).c_str(), TFT_YELLOW
             );
         delay(150);
     }
 
     BLEStateManager::deinitBLE(true);
     cleanup.disable();
-    showAttackResult(true, String("Sent " + String(spamCount) + " spam advertisements").c_str());
+    showAttackResult(true, arFormat("Sent %d spam advertisements", spamCount).c_str());
     return true;
 }
 
@@ -2512,16 +2513,16 @@ bool MultiConnectionAttack::nrf24JamAttack(int jamMode) {
 
     if (success) {
         std::vector<String> lines = {
-            "BLE JAMMER ACTIVE",
-            "Mode: " + String(
-                           bleMode == BLE_JAM_ADV_CHANNELS ? "Advertising Channels"
-                           : bleMode == BLE_JAM_HOP_ADV    ? "Hopping Adv Channels"
-                           : bleMode == BLE_JAM_HOP_ALL    ? "Hopping All BLE Channels"
-                                                           : "Unknown"
+            arTr("BLE JAMMER ACTIVE"),
+            arTr("Mode: ") + String(
+                           bleMode == BLE_JAM_ADV_CHANNELS ? arTr("Advertising Channels")
+                           : bleMode == BLE_JAM_HOP_ADV    ? arTr("Hopping Adv Channels")
+                           : bleMode == BLE_JAM_HOP_ALL    ? arTr("Hopping All BLE Channels")
+                                                           : arTr("Unknown")
                        ),
             "",
-            "Jamming BLE frequencies",
-            "Press any key to stop..."
+            arTr("Jamming BLE frequencies"),
+            arTr("Press any key to stop...")
         };
         showDeviceInfoScreen("BLE JAMMER", lines, TFT_ORANGE, TFT_WHITE);
         stopBLEJammer();
@@ -2598,9 +2599,9 @@ void VulnerabilityScanner::scanDevice(NimBLEAddress target) {
     bool fastPairVuln = exploit.executeSilent(target);
 
     std::vector<String> lines;
-    lines.push_back("VULNERABILITY SCAN REPORT");
-    lines.push_back("Target: " + String(target.toString().c_str()));
-    lines.push_back("FastPair Buffer Overflow: " + String(fastPairVuln ? "VULNERABLE" : "SAFE"));
+    lines.push_back(arTr("VULNERABILITY SCAN REPORT"));
+    lines.push_back(arTr("Target: ") + String(target.toString().c_str()));
+    lines.push_back(arTr("FastPair Buffer Overflow: ") + arTr(fastPairVuln ? "VULNERABLE" : "SAFE"));
 
     String connectionMethod = "";
     NimBLEClient *pClient = attemptConnectionWithStrategies(target, connectionMethod);
@@ -2624,9 +2625,9 @@ void VulnerabilityScanner::scanDevice(NimBLEAddress target) {
             }
         }
 
-        lines.push_back("HID Service Present: " + String(hasHID ? "YES" : "NO"));
-        lines.push_back("AVRCP Service Present: " + String(hasAVRCP ? "YES" : "NO"));
-        lines.push_back("Write Access Available: " + String(writeAccess ? "YES" : "NO"));
+        lines.push_back(arTr("HID Service Present: ") + arTr(hasHID ? "YES" : "NO"));
+        lines.push_back(arTr("AVRCP Service Present: ") + arTr(hasAVRCP ? "YES" : "NO"));
+        lines.push_back(arTr("Write Access Available: ") + arTr(writeAccess ? "YES" : "NO"));
         pClient->disconnect();
         BLEStateManager::unregisterClient(pClient);
         NimBLEDevice::deleteClient(pClient);
@@ -2854,7 +2855,7 @@ bool PairingAttackServiceClass::bruteForcePIN(NimBLEAddress target) {
 
     bool success = false;
     for (int i = 0; commonPins[i] != nullptr; i++) {
-        showAttackProgress(String("Trying PIN: " + String(commonPins[i])).c_str(), TFT_YELLOW);
+        showAttackProgress(arFormat("Trying PIN: %s", String(commonPins[i]).c_str()).c_str(), TFT_YELLOW);
 
         BLEStateManager::deinitBLE(true);
         delay(300);
@@ -2868,17 +2869,17 @@ bool PairingAttackServiceClass::bruteForcePIN(NimBLEAddress target) {
             BLEStateManager::registerClient(pClient);
             pClient->setConnectTimeout(5);
             if (pClient->connect(target, true)) {
-                showAttackProgress(String("Connected with PIN: " + String(commonPins[i])).c_str(), TFT_GREEN);
+                showAttackProgress(arFormat("Connected with PIN: %s", String(commonPins[i]).c_str()).c_str(), TFT_GREEN);
                 success = true;
 
                 std::vector<String> lines = {
-                    "PIN BRUTE FORCE SUCCESS!",
-                    String("Target: ") + String(target.toString().c_str()),
-                    String("PIN: ") + String(commonPins[i]),
+                    arTr("PIN BRUTE FORCE SUCCESS!"),
+                    String(arTr("Target: ")) + String(target.toString().c_str()),
+                    String(arTr("PIN: ")) + String(commonPins[i]),
                     "",
-                    "Device vulnerable to weak",
-                    "PIN authentication"
-                };
+                    arTr("Device vulnerable to weak"),
+                    arTr("PIN authentication")
+        };
                 showDeviceInfoScreen("PIN CRACKED", lines, TFT_GREEN, TFT_BLACK);
                 pClient->disconnect();
                 BLEStateManager::unregisterClient(pClient);
@@ -2903,14 +2904,14 @@ bool PairingAttackServiceClass::bruteForcePIN(NimBLEAddress target) {
 bool DoSAttackServiceClass::connectionFlood(NimBLEAddress target) {
     AutoCleanup cleanup([]() { BLEStateManager::deinitBLE(true); });
 
-    if (!confirmAttack("WARNING: This may disrupt BLE. Continue?")) return false;
+    if (!requireSimpleConfirmation("WARNING: This may disrupt BLE. Continue?")) return false;
     showAttackProgress("Starting connection flood...", TFT_ORANGE);
 
     bool anySuccess = false;
     const int MAX_ATTEMPTS = 20;
     for (int i = 0; i < MAX_ATTEMPTS; i++) {
         showAttackProgress(
-            String("Flood attempt " + String(i + 1) + "/" + String(MAX_ATTEMPTS)).c_str(), TFT_YELLOW
+            arFormat("Flood attempt %d/%d", i + 1, MAX_ATTEMPTS).c_str(), TFT_YELLOW
         );
 
         BLEStateManager::deinitBLE(true);
@@ -2940,7 +2941,7 @@ bool DoSAttackServiceClass::connectionFlood(NimBLEAddress target) {
 bool DoSAttackServiceClass::advertisingSpam(NimBLEAddress target) {
     AutoCleanup cleanup([]() { BLEStateManager::deinitBLE(true); });
 
-    if (!confirmAttack("WARNING: This will spam BLE ads. Continue?")) return false;
+    if (!requireSimpleConfirmation("WARNING: This will spam BLE ads. Continue?")) return false;
     showAttackProgress("Starting advertising spam...", TFT_ORANGE);
 
     BLEStateManager::deinitBLE(true);
@@ -2973,13 +2974,13 @@ bool DoSAttackServiceClass::advertisingSpam(NimBLEAddress target) {
         spamCount++;
         if (spamCount % 10 == 0)
             showAttackProgress(
-                String("Spammed " + String(spamCount) + " advertisements").c_str(), TFT_YELLOW
+                arFormat("Spammed %d advertisements", spamCount).c_str(), TFT_YELLOW
             );
     }
 
     pAdvertising->stop();
     cleanup.disable();
-    showAttackResult(true, String("Sent " + String(spamCount) + " spam advertisements").c_str());
+    showAttackResult(true, arFormat("Sent %d spam advertisements", spamCount).c_str());
     return true;
 }
 
@@ -3010,8 +3011,8 @@ static BleUiGeom bleUiGeom() {
     g.listL = 8;
     g.listW = tftWidth - 16;
     g.top = BORDER_PAD_Y + 8 * FM + 3; // just below the Bruce title
-    g.footY = tftHeight - 8 * FP - 6;
-    g.rowH = 8 * FP + 6;
+    g.footY = tftHeight - AR_LINE_H - 6;
+    g.rowH = std::max(AR_LINE_H + 2, 8 * FP + 6);
     int avail = g.footY - g.top - 2;
     if (avail < g.rowH) avail = g.rowH;
     g.rows = avail / g.rowH;
@@ -3028,9 +3029,10 @@ static uint16_t bleAccent() { return getColorVariation(bruceConfig.priColor, 8, 
 // characters, so proportional titles and names stop overflowing.
 static String bleFit(const String &text, int maxPx) {
     if (maxPx <= 0) return "";
-    if (tft.textWidth(text.c_str()) <= maxPx) return text;
+    if ((arIsArabic(text) ? arTextWidth(text) : tft.textWidth(text.c_str())) <= maxPx) return text;
     String s = text;
-    while (s.length() > 1 && tft.textWidth((s + "..").c_str()) > maxPx) s.remove(s.length() - 1);
+    while (s.length() && (arIsArabic(s) ? arTextWidth(s + "..") : tft.textWidth((s + "..").c_str())) > maxPx)
+        s.remove(arUtf8LastCluster(s.c_str()));
     return s + "..";
 }
 
@@ -3063,12 +3065,16 @@ static void bleWrapInto(const String &text, int w, std::vector<String> &out) {
         int end = start, lastSpace = -1;
         while (end < len) {
             if (text.charAt(end) == ' ') lastSpace = end;
-            if (tft.textWidth(text.substring(start, end + 1).c_str()) > w) break;
-            end++;
+            if (text.charAt(end) == '\n') break;
+            int next = arUtf8Next(text.c_str(), end);
+            String candidate = text.substring(start, next);
+            if ((arIsArabic(candidate) ? arTextWidth(candidate) : tft.textWidth(candidate.c_str())) > w) break;
+            end = next;
         }
-        int cut = (end >= len) ? len : (lastSpace > start ? lastSpace : end);
+        int cut = (end >= len || text.charAt(end) == '\n') ? end : (lastSpace > start ? lastSpace : end);
+        if (cut == start && text.charAt(cut) != '\n') cut = arUtf8Next(text.c_str(), start);
         out.push_back(text.substring(start, cut));
-        start = (cut < len && text.charAt(cut) == ' ') ? cut + 1 : cut;
+        start = (cut < len && (text.charAt(cut) == ' ' || text.charAt(cut) == '\n')) ? cut + 1 : cut;
     }
 }
 
@@ -3121,12 +3127,12 @@ static int bleListLoop(
             }
 
             // Position readout: the list is windowed, so say where we are.
-            tft.fillRect(g.listL, g.footY, g.listW, 8 * FP, bruceConfig.bgColor);
+            tft.fillRect(g.listL, g.footY, g.listW, AR_LINE_H, bruceConfig.bgColor);
             tft.setTextSize(FP);
             String pos = String(sel + 1) + "/" + String(count);
             int posW = tft.textWidth(pos.c_str());
             tft.setTextColor(bleDim(), bruceConfig.bgColor);
-            tft.drawString(bleFit(hint, g.listW - posW - 8), g.listL, g.footY, 1);
+            tft.drawString(bleFit(hint.startsWith("> ") ? hint : arTrMsg(hint), g.listW - posW - 8), g.listL, g.footY, 1);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             tft.drawRightString(pos, g.listL + g.listW, g.footY, 1);
 
@@ -3159,7 +3165,7 @@ static BleRowDrawer bleTextRow(const char *const *items) {
         const int cw = FP * LW;
         tft.setTextColor(fg, bg);
         tft.drawString(String(idx + 1) + ".", x, y, 1);
-        tft.drawString(bleFit(items[idx], w - 4 * cw), x + 4 * cw, y, 1);
+        tft.drawString(bleFit(arTr(items[idx]), w - 4 * cw), x + 4 * cw, y, 1);
     };
 }
 
@@ -3254,7 +3260,7 @@ String getScriptFromUser() {
             sel ? bruceConfig.bgColor : bruceConfig.priColor,
             sel ? bruceConfig.priColor : bruceConfig.bgColor
         );
-        tft.drawString(bleFit(scripts[idx], w), x, y, 1);
+        tft.drawString(bleFit(arTr(scripts[idx]), w), x, y, 1);
     };
 
     int cursor = 0;
@@ -3364,7 +3370,7 @@ std::vector<FastPairDeviceInfo> FastPairExploitEngine::scanForFastPairDevices(in
 
             discoveredDevices.push_back(info);
             showAttackProgress(
-                String("Found: " + info.name + " (" + info.deviceType + ")").c_str(), TFT_GREEN
+                arFormat("Found: %s (%s)", info.name.c_str(), arTr(info.deviceType).c_str()).c_str(), TFT_GREEN
             );
         }
     }
@@ -3454,7 +3460,7 @@ void FastPairExploitEngine::spamFastPairPopups(FastPairPopupType popupType, int 
         BLEStateManager::deinitBLE(true);
         delay(50);
 
-        if (i % 10 == 0) showAttackProgress(String("Sent " + String(i) + " popups").c_str(), TFT_PURPLE);
+        if (i % 10 == 0) showAttackProgress(arFormat("Sent %d popups", i).c_str(), TFT_PURPLE);
     }
     showAttackProgress("Popup spam completed", TFT_GREEN);
 }
@@ -3471,15 +3477,15 @@ bool FastPairExploitEngine::testVulnerability(NimBLEAddress target) {
     vulnerable |= hasService | hasAccess | overflowPossible | stateConfused;
 
     std::vector<String> results = {
-        "FASTPAIR VULNERABILITY TEST",
-        "Target: " + String(target.toString().c_str()),
-        "Service Discovery: " + String(hasService ? "VULNERABLE" : "SAFE"),
-        "Characteristic Access: " + String(hasAccess ? "VULNERABLE" : "SAFE"),
-        "Buffer Overflow: " + String(overflowPossible ? "VULNERABLE" : "SAFE"),
-        "State Confusion: " + String(stateConfused ? "VULNERABLE" : "SAFE"),
+        arTr("FASTPAIR VULNERABILITY TEST"),
+        arTr("Target: ") + String(target.toString().c_str()),
+        arTr("Service Discovery: ") + String(hasService ? arTr("VULNERABLE") : arTr("SAFE")),
+        arTr("Characteristic Access: ") + String(hasAccess ? arTr("VULNERABLE") : arTr("SAFE")),
+        arTr("Buffer Overflow: ") + String(overflowPossible ? arTr("VULNERABLE") : arTr("SAFE")),
+        arTr("State Confusion: ") + String(stateConfused ? arTr("VULNERABLE") : arTr("SAFE")),
         "",
-        "Overall: " + String(vulnerable ? "VULNERABLE" : "SAFE")
-    };
+        arTr("Overall: ") + String(vulnerable ? arTr("VULNERABLE") : arTr("SAFE"))
+        };
 
     showDeviceInfoScreen("TEST RESULTS", results, vulnerable ? TFT_ORANGE : TFT_GREEN, TFT_BLACK);
     return vulnerable;
@@ -3867,7 +3873,7 @@ static String parseManufacturerData(const std::vector<uint8_t> &payload) {
     if (payload.size() < 2) return "Unknown";
 
     uint16_t companyId = (payload[1] << 8) | payload[0];
-    String info = "Company: 0x" + String(companyId, HEX) + " ";
+    String info = arFormat("Company: 0x%s", String(companyId, HEX).c_str()) + " ";
 
     switch (companyId) {
         case 0x004C: info += "(Apple)"; break;
@@ -3901,7 +3907,7 @@ static String parseManufacturerData(const std::vector<uint8_t> &payload) {
             else if (payload[2] == 0x01 && payload[3] == 0x00) info += " Galaxy Watch";
         } else if (companyId == 0xFE2C && payload.size() >= 7) {
             uint32_t modelId = (payload[4] << 16) | (payload[5] << 8) | payload[6];
-            info += " Model: 0x" + String(modelId, HEX);
+            info += " " + arFormat("Model: 0x%s", String(modelId, HEX).c_str());
             for (int i = 0; fastpair_models[i].name != nullptr; i++) {
                 if (fastpair_models[i].modelId == modelId) {
                     info += " (" + String(fastpair_models[i].name) + ")";
@@ -3983,7 +3989,7 @@ void BLE_Sniffer() {
             drawMainBorderWithTitle("BLE SNIFFER");
             padprintln("");
             padprintln("Status: DONE");
-            padprintln("Captured: " + String(snifferPacketCount) + " packets");
+            padprintln(arFormat("Captured: %d packets", snifferPacketCount));
             padprintln("");
             padprintln("[SEL]  - view packets");
             padprintln("[NEXT] - save to SD/LittleFS");
@@ -3997,7 +4003,7 @@ void BLE_Sniffer() {
 
             while (viewing) {
                 int y = BORDER_PAD_Y + FM * LH + 4;
-                const int lineH = max(14, tftHeight / 12);
+                const int lineH = max(AR_LINE_H + 2, tftHeight / 12);
                 const int visibleItems = (tftHeight - y - 50) / lineH;
                 if (check(EscPress)) {
                     viewing = false;
@@ -4012,7 +4018,7 @@ void BLE_Sniffer() {
                     tft.setTextSize(FP);
                     tft.setTextColor(TFT_CYAN, bruceConfig.bgColor);
                     tft.setCursor(10, y);
-                    tft.println("Packets: " + String(snifferPacketCount));
+                    uiPrintln(arFormat("Packets: %d", snifferPacketCount));
                     y += lineH;
 
                     for (int i = 0; i < visibleItems && (scrollOffset + i) < snifferPacketCount && i < 5;
@@ -4027,7 +4033,7 @@ void BLE_Sniffer() {
                         tft.setTextColor(fg, bg);
                         String display = String(idx + 1) + ". " + pkt.name + " | " + pkt.address + " | " +
                                          String(pkt.rssi) + "dB";
-                        if (display.length() > 35) display = display.substring(0, 32) + "...";
+                        display = bleFit(display, tftWidth - 45);
                         tft.drawString(display, 15, y + 2, 1);
                         y += lineH;
                     }
@@ -4047,7 +4053,7 @@ void BLE_Sniffer() {
                     tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
                     tft.setCursor(10, tftHeight - 20);
                     tft.drawString(
-                        "PREV/NEXT: Navigate  SEL: View Details  ESC: Back", 10, tftHeight - 20, 1
+                        arTr("PREV/NEXT: Navigate  SEL: View Details  ESC: Back"), 10, tftHeight - 22, 1
                     );
                     redraw = false; // view screen
                     TouchFooter();
@@ -4072,43 +4078,23 @@ void BLE_Sniffer() {
                 if (check(SelPress)) {
                     SnifferPacket &pkt = snifferPackets[selected];
 
-                    drawMainBorderWithTitle("PACKET DETAILS");
-                    int dy = BORDER_PAD_Y + FM * LH + 4;
-                    int dlh = max(12, tftHeight / 14);
-                    tft.setTextSize(FP);
-                    tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
-
-                    tft.setCursor(10, dy);
-                    tft.println("Device: " + pkt.name);
-                    dy += dlh;
-                    tft.println("Address: " + pkt.address);
-                    dy += dlh;
-                    tft.println("RSSI: " + String(pkt.rssi) + " dBm");
-                    dy += dlh;
-                    tft.println("Channel: " + String(pkt.channel));
-                    dy += dlh;
-                    tft.println("Timestamp: " + pkt.timestamp + "s");
-                    dy += dlh;
-                    tft.println("Payload (" + String(pkt.payload.size()) + " bytes):");
-                    dy += dlh;
-
+                    ScrollableTextArea details("PACKET DETAILS");
+                    details.addLine(arFormat("Device: %s", pkt.name.c_str()));
+                    details.addLine(arFormat("Address: %s", pkt.address.c_str()));
+                    details.addLine(arFormat("RSSI: %d dBm", pkt.rssi));
+                    details.addLine(arFormat("Channel: %d", pkt.channel));
+                    details.addLine(arFormat("Timestamp: %ss", pkt.timestamp.c_str()));
+                    details.addLine(arFormat("Payload (%u bytes):", (unsigned)pkt.payload.size()));
                     String parsed = parseManufacturerData(pkt.payload);
-                    tft.setTextColor(TFT_CYAN, bruceConfig.bgColor);
-                    tft.println(parsed);
-                    dy += dlh;
-
-                    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-                    String hexDump = pkt.payloadHex;
-                    if (hexDump.length() > 400) hexDump = hexDump.substring(0, 400) + "...\n(truncated)";
-                    tft.println(hexDump);
-
-                    tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-                    tft.setCursor(10, tftHeight - 20);
-                    tft.drawString("Press any key to continue", 10, tftHeight - 20, 1);
-
-                    while (!check(EscPress) && !check(SelPress) && !check(PrevPress) && !check(NextPress)) {
-                        delay(50);
-                    }
+                    int parsedStart = 0;
+                    do {
+                        int nl = parsed.indexOf('\n', parsedStart);
+                        if (nl < 0) nl = parsed.length();
+                        details.addUiLine(parsed.substring(parsedStart, nl));
+                        parsedStart = nl + 1;
+                    } while (parsedStart < (int)parsed.length());
+                    details.addLine(pkt.payloadHex);
+                    details.show();
                     redraw = true; // view screen
                 }
                 delay(100);
@@ -4217,7 +4203,7 @@ String selectTargetFromScan(const char *title) {
     drawMainBorderWithTitle(title);
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.drawString("Scanning for devices...", sg.listL, sg.top, 1);
+    drawUiString("Scanning for devices...", sg.listL, sg.top, sg.listW);
 
     int activeScanTime = ACTIVE_SCAN_TIME;
     int passiveScanTime = PASSIVE_SCAN_TIME;
@@ -4230,7 +4216,7 @@ String selectTargetFromScan(const char *title) {
     // === ACTIVE SCAN ===
     g_pBLEScan->setActiveScan(true);
     tft.setTextColor(bleDim(), bruceConfig.bgColor);
-    tft.drawString("Active scan (" + String(activeScanTime) + "s)...", sg.listL, sg.top + sg.rowH, 1);
+    drawUiString(arFormat("Active scan (%ds)...", activeScanTime), sg.listL, sg.top + sg.rowH, sg.listW);
 
     try {
         BLEScanResults activeResults = g_pBLEScan->getResults(activeScanTime * 1000, false);
@@ -4268,7 +4254,7 @@ String selectTargetFromScan(const char *title) {
         g_pBLEScan->setActiveScan(false);
         tft.setTextColor(bleDim(), bruceConfig.bgColor);
         tft.drawString(
-            "Passive scan (" + String(passiveScanTime) + "s)...", sg.listL, sg.top + 2 * sg.rowH, 1
+            arFormat("Passive scan (%ds)...", passiveScanTime), sg.listL, sg.top + 2 * sg.rowH, 1
         );
 
         BLEScanResults passiveResults = g_pBLEScan->getResults(passiveScanTime * 1000, false);
@@ -4457,7 +4443,7 @@ String selectMultipleTargetsFromScan(const char *title, std::vector<NimBLEAddres
         tft.setTextColor(fg, bg);
 
         if (idx >= (int)deviceCount) {
-            tft.drawString("> Confirm (" + String(targets.size()) + ")", x, y, 1);
+            drawUiString(arFormat("> Confirm (%u)", (unsigned)targets.size()), x, y, w);
             return;
         }
 
@@ -4591,16 +4577,16 @@ void runHFPVulnerabilityTest(NimBLEAddress target) {
     bool result = hfp.testCVE202536911(target);
 
     std::vector<String> lines;
-    lines.push_back("HFP VULNERABILITY TEST");
-    lines.push_back("Target: " + String(target.toString().c_str()));
-    lines.push_back("");
-    lines.push_back("CVE-2025-36911: " + String(result ? "VULNERABLE" : "SAFE"));
-    lines.push_back("");
+    lines.push_back(arTr("HFP VULNERABILITY TEST"));
+    lines.push_back(arTr("Target: ") + String(target.toString().c_str()));
+    lines.push_back(arTr(""));
+    lines.push_back(arTr("CVE-2025-36911: ") + arTr(result ? "VULNERABLE" : "SAFE"));
+    lines.push_back(arTr(""));
     if (result) {
-        lines.push_back("Device may be vulnerable to");
-        lines.push_back("HFP-based attacks");
+        lines.push_back(arTr("Device may be vulnerable to"));
+        lines.push_back(arTr("HFP-based attacks"));
     } else {
-        lines.push_back("Device appears to be patched");
+        lines.push_back(arTr("Device appears to be patched"));
     }
 
     cleanup.disable();
@@ -4637,14 +4623,14 @@ void runFastPairScan(NimBLEAddress target) {
     auto devices = fpEngine.scanForFastPairDevices(10);
 
     std::vector<String> lines;
-    lines.push_back("FASTPAIR DEVICES FOUND");
-    lines.push_back("Total: " + String(devices.size()));
-    lines.push_back("");
+    lines.push_back(arTr("FASTPAIR DEVICES FOUND"));
+    lines.push_back(arTr("Total: ") + String(devices.size()));
+    lines.push_back(arTr(""));
 
     for (int i = 0; i < std::min(5, (int)devices.size()); i++) {
         lines.push_back(String(i + 1) + ". " + devices[i].name + " | " + devices[i].deviceType);
     }
-    if (devices.size() > 5) { lines.push_back("... and " + String(devices.size() - 5) + " more"); }
+    if (devices.size() > 5) { lines.push_back(arFormat("... and %u more", (unsigned)(devices.size() - 5))); }
 
     cleanup.disable();
     showDeviceInfoScreen("FASTPAIR SCAN", lines, TFT_BLUE, TFT_WHITE);
@@ -4717,10 +4703,10 @@ void runHIDVulnerabilityTest(NimBLEAddress target) {
     bool result = hid.testHIDVulnerability(target);
 
     std::vector<String> lines;
-    lines.push_back("HID VULNERABILITY TEST");
-    lines.push_back("Target: " + String(target.toString().c_str()));
-    lines.push_back("");
-    lines.push_back("HID Vulnerable: " + String(result ? "YES" : "NO"));
+    lines.push_back(arTr("HID VULNERABILITY TEST"));
+    lines.push_back(arTr("Target: ") + String(target.toString().c_str()));
+    lines.push_back(arTr(""));
+    lines.push_back(arTr("HID Vulnerable: ") + arTr(result ? "YES" : "NO"));
 
     showDeviceInfoScreen("HID TEST", lines, result ? TFT_ORANGE : TFT_GREEN, TFT_WHITE);
 }
@@ -5261,11 +5247,11 @@ void runUniversalAttack(NimBLEAddress target, SelectedDevice deviceInfo) {
     if (!confirmAttack("Execute universal attack chain (HFP + HID + FastPair)?")) return;
 
     std::vector<String> lines = {
-        "UNIVERSAL ATTACK CHAIN",
-        "Device: " + deviceInfo.name,
-        "HFP: " + String(deviceInfo.hasHFP ? "YES" : "NO"),
-        "FastPair: " + String(deviceInfo.hasFastPair ? "YES" : "NO")
-    };
+        arTr("UNIVERSAL ATTACK CHAIN"),
+        arTr("Device: ") + deviceInfo.name,
+        arTr("HFP: ") + String(deviceInfo.hasHFP ? arTr("YES") : arTr("NO")),
+        arTr("FastPair: ") + String(deviceInfo.hasFastPair ? arTr("YES") : arTr("NO"))
+        };
 
     bool hfpSuccess = false, fpSuccess = false, hidSuccess = false;
 
@@ -5273,13 +5259,13 @@ void runUniversalAttack(NimBLEAddress target, SelectedDevice deviceInfo) {
         showAttackProgress("Phase 1: Testing HFP vulnerability...", TFT_CYAN);
         HFPExploitEngine hfp;
         hfpSuccess = hfp.executeHFPAttackChain(target);
-        lines.push_back("HFP Attack: " + String(hfpSuccess ? "SUCCESS" : "FAILED"));
+        lines.push_back(arTr("HFP Attack: ") + arTr(hfpSuccess ? "SUCCESS" : "FAILED"));
 
         if (hfpSuccess) {
             showAttackProgress("HFP success! Phase 2: HID injection...", TFT_GREEN);
             HIDAttackServiceClass hidAttack;
             hidSuccess = hidAttack.injectKeystrokes(target);
-            lines.push_back("HID Injection: " + String(hidSuccess ? "SUCCESS" : "FAILED"));
+            lines.push_back(arTr("HID Injection: ") + arTr(hidSuccess ? "SUCCESS" : "FAILED"));
         }
     }
 
@@ -5287,11 +5273,11 @@ void runUniversalAttack(NimBLEAddress target, SelectedDevice deviceInfo) {
         showAttackProgress("Phase 3: Testing FastPair vulnerability...", TFT_BLUE);
         FastPairExploitEngine fpEngine;
         fpSuccess = fpEngine.testVulnerability(target);
-        lines.push_back("FastPair Attack: " + String(fpSuccess ? "SUCCESS" : "FAILED"));
+        lines.push_back(arTr("FastPair Attack: ") + arTr(fpSuccess ? "SUCCESS" : "FAILED"));
     }
 
-    lines.push_back("");
-    lines.push_back("Attack chain completed");
+    lines.push_back(arTr(""));
+    lines.push_back(arTr("Attack chain completed"));
     cleanup.disable();
 
     if (hfpSuccess || fpSuccess || hidSuccess) {
@@ -5311,26 +5297,26 @@ void runQuickTest(NimBLEAddress target, SelectedDevice deviceInfo) {
     if (deviceInfo.hasHFP) {
         HFPExploitEngine hfp;
         bool hfpVulnerable = hfp.testCVE202536911(target);
-        results.push_back("HFP (CVE-2025-36911): " + String(hfpVulnerable ? "VULNERABLE" : "SAFE"));
+        results.push_back(arTr("HFP (CVE-2025-36911): ") + arTr(hfpVulnerable ? "VULNERABLE" : "SAFE"));
     } else {
-        results.push_back("HFP: Not detected");
+        results.push_back(arTr("HFP: Not detected"));
     }
 
     FastPairExploitEngine fpEngine;
     bool fpVulnerable = fpEngine.testVulnerability(target);
-    results.push_back("FastPair: " + String(fpVulnerable ? "VULNERABLE" : "SAFE"));
+    results.push_back(arTr("FastPair: ") + arTr(fpVulnerable ? "VULNERABLE" : "SAFE"));
 
     std::vector<String> lines;
-    lines.push_back("QUICK VULNERABILITY TEST");
-    lines.push_back("Target: " + String(target.toString().c_str()));
+    lines.push_back(arTr("QUICK VULNERABILITY TEST"));
+    lines.push_back(arTr("Target: ") + String(target.toString().c_str()));
     for (auto &result : results) lines.push_back(result);
-    lines.push_back("");
-    lines.push_back("Test completed");
+    lines.push_back(arTr(""));
+    lines.push_back(arTr("Test completed"));
 
     cleanup.disable();
 
     if (deviceInfo.hasHFP && results[0].indexOf("VULNERABLE") != -1) {
-        lines.push_back("Try HFP-based attacks first!");
+        lines.push_back(arTr("Try HFP-based attacks first!"));
         showDeviceInfoScreen("VULNERABLE DEVICE", lines, TFT_ORANGE, TFT_BLACK);
     } else if (fpVulnerable) {
         showDeviceInfoScreen("VULNERABLE", lines, TFT_RED, TFT_WHITE);
@@ -5349,24 +5335,24 @@ void runDeviceProfiling(NimBLEAddress target, SelectedDevice deviceInfo) {
     DeviceProfile profile = bleManager.profileDevice(target);
 
     std::vector<String> lines;
-    lines.push_back("DEVICE PROFILE REPORT");
-    lines.push_back("Address: " + profile.address);
-    lines.push_back("Connected: " + String(profile.connected ? "YES" : "NO"));
+    lines.push_back(arTr("DEVICE PROFILE REPORT"));
+    lines.push_back(arTr("Address: ") + profile.address);
+    lines.push_back(arTr("Connected: ") + arTr(profile.connected ? "YES" : "NO"));
 
     if (profile.connected) {
-        lines.push_back("Services found: " + String(profile.services.size()));
-        lines.push_back("FastPair: " + String(profile.hasFastPair ? "YES" : "NO"));
-        lines.push_back("AVRCP: " + String(profile.hasAVRCP ? "YES" : "NO"));
-        lines.push_back("HID: " + String(profile.hasHID ? "YES" : "NO"));
-        lines.push_back("Battery: " + String(profile.hasBattery ? "YES" : "NO"));
-        lines.push_back("Device Info: " + String(profile.hasDeviceInfo ? "YES" : "NO"));
+        lines.push_back(arTr("Services found: ") + String(profile.services.size()));
+        lines.push_back(arTr("FastPair: ") + arTr(profile.hasFastPair ? "YES" : "NO"));
+        lines.push_back(arTr("AVRCP: ") + arTr(profile.hasAVRCP ? "YES" : "NO"));
+        lines.push_back(arTr("HID: ") + arTr(profile.hasHID ? "YES" : "NO"));
+        lines.push_back(arTr("Battery: ") + arTr(profile.hasBattery ? "YES" : "NO"));
+        lines.push_back(arTr("Device Info: ") + arTr(profile.hasDeviceInfo ? "YES" : "NO"));
 
         int writableCount = 0;
         for (auto &ch : profile.characteristics)
             if (ch.canWrite) writableCount++;
-        lines.push_back("Writable chars: " + String(writableCount));
+        lines.push_back(arTr("Writable chars: ") + String(writableCount));
     } else {
-        lines.push_back("Failed to connect for profiling");
+        lines.push_back(arTr("Failed to connect for profiling"));
     }
 
     cleanup.disable();
@@ -5408,14 +5394,14 @@ void runWriteAccessTest(NimBLEAddress target) {
 
     if (!writeableChars.empty()) {
         std::vector<String> lines;
-        lines.push_back("WRITABLE CHARACTERISTICS:");
-        lines.push_back("Connection: " + connectionMethod);
-        lines.push_back("Found: " + String(writeableChars.size()));
+        lines.push_back(arTr("WRITABLE CHARACTERISTICS:"));
+        lines.push_back(arTr("Connection: ") + connectionMethod);
+        lines.push_back(arTr("Found: ") + String(writeableChars.size()));
 
         for (int i = 0; i < std::min(5, (int)writeableChars.size()); i++) lines.push_back(writeableChars[i]);
 
         if (writeableChars.size() > 5)
-            lines.push_back("... and " + String(writeableChars.size() - 5) + " more");
+            lines.push_back(arFormat("... and %u more", (unsigned)(writeableChars.size() - 5)));
 
         showDeviceInfoScreen("WRITE ACCESS TEST", lines, TFT_BLUE, TFT_WHITE);
     } else {
@@ -5514,7 +5500,7 @@ void runHIDTest(NimBLEAddress target) {
 
         if (uuidStr.indexOf("1812") != -1 || uuidStr.indexOf("1813") != -1 || uuidStr.indexOf("1814") != -1 ||
             uuidStr.indexOf("2a4a") != -1 || uuidStr.indexOf("2a4b") != -1 || uuidStr.indexOf("2a4d") != -1) {
-            hidServices.push_back(uuidStr + " - HID Service");
+            hidServices.push_back(arFormat("%s - HID Service", uuidStr.c_str()));
         }
 
         const std::vector<NimBLERemoteCharacteristic *> &chars = service->getCharacteristics(true);
@@ -5534,10 +5520,10 @@ void runHIDTest(NimBLEAddress target) {
 
     if (!hidServices.empty()) {
         std::vector<String> lines;
-        lines.push_back("HID SERVICES FOUND:");
-        lines.push_back("Connection: " + connectionMethod);
+        lines.push_back(arTr("HID SERVICES FOUND:"));
+        lines.push_back(arTr("Connection: ") + connectionMethod);
         for (int i = 0; i < std::min(6, (int)hidServices.size()); i++) lines.push_back(hidServices[i]);
-        if (hidServices.size() > 6) lines.push_back("... and " + String(hidServices.size() - 6) + " more");
+        if (hidServices.size() > 6) lines.push_back(arFormat("... and %u more", (unsigned)(hidServices.size() - 6)));
         showDeviceInfoScreen("HID TEST RESULTS", lines, TFT_DARKGREEN, TFT_WHITE);
     } else {
         showAttackResult(false, "No HID services found");
@@ -5553,72 +5539,9 @@ void runAudioControlTest(NimBLEAddress target) {
     };
 
     int selectedTest = 0;
-    int lastSelected = -1;
-    bool exitSubmenu = false;
-
-    while (!exitSubmenu) {
-        if (selectedTest != lastSelected) {
-            tft.fillScreen(bruceConfig.bgColor);
-            TouchFooter();
-            tft.drawRect(5, 5, tftWidth - 10, tftHeight - 10, TFT_WHITE);
-
-            tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
-            tft.setTextSize(FM);
-            tft.setCursor((tftWidth - tft.textWidth("AUDIO CONTROL TEST")) / 2, 15);
-            tft.print("AUDIO CONTROL TEST");
-            tft.setTextSize(FP);
-
-            tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
-            tft.setCursor(20, 60);
-            tft.println("Select Audio Test:");
-
-            int maxTests = std::min(AUDIO_TESTS, 5);
-            int testHeight = 35, startY = 90;
-
-            for (int i = 0; i < maxTests; i++) {
-                int yPos = startY + (i * testHeight);
-                if (yPos + testHeight > tftHeight - 45) break;
-
-                String displayName = audioTestNames[i];
-                if (displayName.length() > 28) displayName = displayName.substring(0, 25) + "...";
-
-                if (i == selectedTest) {
-                    tft.fillRoundRect(30, yPos, tftWidth - 60, testHeight - 5, 5, TFT_WHITE);
-                    tft.setTextColor(TFT_BLACK, TFT_WHITE);
-                    tft.setCursor(40, yPos + 10);
-                    tft.print("> ");
-                } else {
-                    tft.fillRoundRect(30, yPos, tftWidth - 60, testHeight - 5, 5, TFT_DARKGREY);
-                    tft.setTextColor(TFT_WHITE, TFT_DARKGREY);
-                    tft.setCursor(40, yPos + 10);
-                    tft.print("  ");
-                }
-                tft.print(displayName);
-            }
-
-            tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-            tft.setCursor(20, tftHeight - 30);
-            tft.print("SEL: Select  PREV/NEXT: Navigate");
-            tft.setCursor(20, tftHeight - 20);
-            tft.print("ESC: Back");
-
-            lastSelected = selectedTest;
-        }
-
-        if (check(EscPress)) {
-            exitSubmenu = true;
-        } else if (check(PrevPress)) {
-            selectedTest = (selectedTest > 0) ? selectedTest - 1 : AUDIO_TESTS - 1;
-            delay(150);
-        } else if (check(NextPress)) {
-            selectedTest = (selectedTest < AUDIO_TESTS - 1) ? selectedTest + 1 : 0;
-            delay(150);
-        } else if (check(SelPress)) {
-            executeAudioTest(selectedTest, target);
-            exitSubmenu = true;
-        }
-        delay(50);
-    }
+    int choice = bleListLoop("AUDIO CONTROL TEST", AUDIO_TESTS, "SEL run  ESC back",
+                             bleTextRow(audioTestNames), &selectedTest);
+    if (choice >= 0) executeAudioTest(choice, target);
     cleanup.disable();
 }
 
@@ -5727,20 +5650,13 @@ void runHFPHIDPivotAttack(NimBLEAddress target) {
 // 6px cell. Returns the y just past the last line drawn.
 static int bleWrapText(const String &text, int x, int y, int w, int bottom) {
     tft.setTextSize(FP);
-    int lh = 8 * FP + 2;
-    int start = 0;
-    const int len = text.length();
-    while (start < len && y + lh <= bottom) {
-        int end = start, lastSpace = -1;
-        while (end < len) {
-            if (text.charAt(end) == ' ') lastSpace = end;
-            if (tft.textWidth(text.substring(start, end + 1).c_str()) > w) break;
-            end++;
-        }
-        int cut = (end >= len) ? len : (lastSpace > start ? lastSpace : end);
-        tft.drawString(text.substring(start, cut), x, y, 1);
+    int lh = std::max(AR_LINE_H + 2, 8 * FP + 2);
+    std::vector<String> rows;
+    bleWrapInto(text, w, rows);
+    for (const String &row : rows) {
+        if (y + lh > bottom) break;
+        tft.drawString(row, x, y, 1);
         y += lh;
-        start = (cut < len && text.charAt(cut) == ' ') ? cut + 1 : cut;
     }
     return y;
 }
@@ -5760,9 +5676,9 @@ void showAttackProgress(const char *message, uint16_t color) {
         // same reasoning as the results screen: the caller's colour is a hint,
         // not something to paint text with
         tft.setTextColor(bleSeverity(color), bruceConfig.bgColor);
-        bleWrapText(msg, g.listL, g.top, g.listW - 12, g.footY - 2);
+        bleWrapText(arTrMsg(msg), g.listL, g.top, g.listW - 12, g.footY - 2);
         tft.setTextColor(bleDim(), bruceConfig.bgColor);
-        tft.drawString("working...", g.listL, g.footY, 1);
+        drawUiString("working...", g.listL, g.footY, g.listW);
     }
 
     const char *spinner = "|/-\\";
@@ -5791,7 +5707,7 @@ bool confirmAttack(const char *targetName) {
     }
 
     tft.setTextColor(bleDim(), bruceConfig.bgColor);
-    tft.drawString("SEL yes   NEXT/ESC no", g.listL, g.footY, 1);
+    drawUiString("SEL yes   NEXT/ESC no", g.listL, g.footY, g.listW);
 
     for (;;) {
         if (check(EscPress) || check(NextPress)) return false;
@@ -5804,11 +5720,11 @@ bool requireSimpleConfirmation(const char *message) {
     BleUiGeom g = bleUiGeom();
     drawMainBorderWithTitle("Confirm");
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    bleWrapText(String(message), g.listL, g.top, g.listW - 12, g.footY - 2);
+    bleWrapText(arTrMsg(message), g.listL, g.top, g.listW - 12, g.footY - 2);
 
     tft.setTextSize(FP);
     tft.setTextColor(bleDim(), bruceConfig.bgColor);
-    tft.drawString("SEL yes   NEXT/ESC no", g.listL, g.footY, 1);
+    drawUiString("SEL yes   NEXT/ESC no", g.listL, g.footY, g.listW);
 
     for (;;) {
         if (check(EscPress) || check(NextPress)) return false;
@@ -5839,7 +5755,7 @@ int8_t showAdaptiveMessage(
     tft.fillRect(g.listL, g.top - 2, barW, g.rows * g.rowH, sev);
 
     std::vector<String> rows;
-    bleWrapInto(String(line1), g.listW - barW - 4, rows);
+    bleWrapInto(arTrMsg(line1), g.listW - barW - 4, rows);
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     for (int i = 0; i < g.rows && i < (int)rows.size(); i++) {
@@ -5847,12 +5763,12 @@ int8_t showAdaptiveMessage(
     }
 
     String hint;
-    if (buttonCount == 0) hint = autoProgress ? "" : "any key to continue";
-    else if (buttonCount == 1) hint = String("SEL ") + btn1 + "   ESC cancel";
+    if (buttonCount == 0) hint = autoProgress ? "" : arTr("any key to continue");
+    else if (buttonCount == 1) hint = arTr("SEL") + " " + arTr(btn1) + "  " + arTr("ESC cancel");
     else {
-        hint = String("SEL ") + btn1 + "  NEXT " + btn2;
-        if (buttonCount > 2) hint += String("  PREV ") + btn3;
-        hint += "  ESC cancel";
+        hint = arTr("SEL") + " " + arTr(btn1) + "  " + arTr("NEXT") + " " + arTr(btn2);
+        if (buttonCount > 2) hint += String("  ") + arTr("PREV") + " " + arTr(btn3);
+        hint += "  " + arTr("ESC cancel");
     }
     tft.setTextColor(bleDim(), bruceConfig.bgColor);
     tft.drawString(bleFit(hint, g.listW), g.listL, g.footY, 1);
@@ -5917,10 +5833,10 @@ void showDeviceInfoScreen(
                 tft.drawString(rows[idx], textX, y, 1);
             }
 
-            tft.fillRect(g.listL, g.footY, g.listW, 8 * FP, bruceConfig.bgColor);
+            tft.fillRect(g.listL, g.footY, g.listW, AR_LINE_H, bruceConfig.bgColor);
             bool more = (int)rows.size() > perPage;
             tft.setTextColor(bleDim(), bruceConfig.bgColor);
-            tft.drawString(more ? "PREV/NEXT scroll  ESC back" : "SEL / ESC back", g.listL, g.footY, 1);
+            drawUiString(more ? "PREV/NEXT scroll  ESC back" : "SEL / ESC back", g.listL, g.footY, g.listW - 75);
             if (more) {
                 int last = std::min((int)rows.size(), off + perPage);
                 String pos = String(off + 1) + "-" + String(last) + "/" + String((int)rows.size());

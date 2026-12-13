@@ -189,8 +189,8 @@ void IrRead::begin() {
 
     display_banner();
     if (quickloop) {
-        padprintln("Waiting for signal of button: " + String(quickButtons[button_pos]));
-        padprintln("Button " + String(button_pos + 1) + " of " + String(quickButtons.size()));
+        padprintln(arFormat("Waiting for signal of button: %s", arTr(quickButtons[button_pos]).c_str()));
+        padprintln(arFormat("Button %u of %u", (unsigned)(button_pos + 1), (unsigned)quickButtons.size()));
     } else {
         padprintln("Waiting for signal...");
     }
@@ -430,7 +430,7 @@ void IrRead::save_device() {
     };
 
     if (fs && write_file(filename, fs)) {
-        displaySuccess("File saved to " + String((fs == &SD) ? "SD Card" : "LittleFS") + ".", true);
+        displaySuccess(arFormat("File saved to %s.", arTr((fs == &SD) ? "SD Card" : "LittleFS").c_str()), true);
         signals_read = 0;
         strDeviceContent = "";
         if (quickloop) {
@@ -489,7 +489,7 @@ bool IrRead::write_file(String filename, FS *fs) {
         int ch = 1;
         int i = 1;
 
-        displayWarning("File \"" + String(filename) + "\" already exists", true);
+        displayWarning(arFormat("File \"%s\" already exists", filename.c_str()), true);
         display_banner();
 
         options = {

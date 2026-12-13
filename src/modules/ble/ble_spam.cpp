@@ -1624,8 +1624,9 @@ static bool bleSpamInitAdvertiser(
 ) {
     // BLE controller init mallocs a big contiguous DMA block; on low-memory
     // boards (e.g. after Wi-Fi/SD churn) it fails half-initialized and the
-    // first advertisement call crashes. Same guard as BLE_Suite/ble_common.
-    if (!radioHasMemForBle()) {
+    // first advertisement call crashes. An initialized stack already owns
+    // that allocation; only cold init needs this guard, as in BLE_Suite/ble_common.
+    if (!BLEDevice::isInitialized() && !radioHasMemForBle()) {
         displayError("Low RAM: free WiFi/SD first", true);
         return false;
     }
@@ -1637,15 +1638,23 @@ static bool bleSpamInitAdvertiser(
         state.mac_initialized = false;
     }
 
-    // FIX: Always init - if already init'd, it's a no-op
-    BLEDevice::init("");
+    // init is a no-op for a live host, but cold initialization may fail.
+    if (!BLEDevice::init("")) {
+        const bool stopped = stopBLEStack();
+        if (!BLEDevice::isInitialized()) pAdvertising = nullptr;
+        displayError(stopped ? "Failed to init BLE" : "Failed to stop BLE", true);
+        return false;
+    }
     vTaskDelay(5 / portTICK_PERIOD_MS);
 
     pAdvertising = BLEDevice::getAdvertising();
-    if (pAdvertising) {
-        pAdvertising->setMinInterval(32);
-        pAdvertising->setMaxInterval(48);
+    if (pAdvertising == nullptr) {
+        const bool stopped = stopBLEStack();
+        displayError(stopped ? "Failed to init BLE" : "Failed to stop BLE", true);
+        return false;
     }
+    pAdvertising->setMinInterval(32);
+    pAdvertising->setMaxInterval(48);
 
     bleSpamApplyTxPower(config.tx_power);
     state.applied_power = config.tx_power;
@@ -1664,11 +1673,10 @@ static bool bleSpamInitAdvertiser(
     return true;
 }
 
-static void bleSpamDeinitAdvertiser() {
-    if (pAdvertising) {
+static bool bleSpamDeinitAdvertiser() {
+    if (pAdvertising && BLEDevice::isInitialized()) {
         pAdvertising->stop();
         vTaskDelay(5 / portTICK_PERIOD_MS);
-        pAdvertising = nullptr;
     }
 #ifdef CONFIG_BT_NIMBLE_ENABLED
     // NimBLEDevice::m_ownAddrType is a static class member that survives
@@ -1680,10 +1688,14 @@ static void bleSpamDeinitAdvertiser() {
     // host (ble_hs_id_copy_addr -> ble_npl_mutex_pend), which requires the
     // host task/mutex still be alive. Calling it after deinit() pends on a
     // torn-down mutex and crashes (Load access fault seen on ESP32-C5).
-    NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_PUBLIC);
+    if (BLEDevice::isInitialized()) NimBLEDevice::setOwnAddrType(BLE_OWN_ADDR_PUBLIC);
 #endif
-    // FIX: Always deinit - self-contained module
-    BLEDevice::deinit();
+    // Retain the handle if the host refuses to stop; its objects remain alive.
+    // Once the host stops, the shared helper deletes objects even if a final
+    // SDK controller cleanup fails, so the advertising handle must be cleared.
+    const bool stopped = stopBLEStack();
+    if (!BLEDevice::isInitialized()) pAdvertising = nullptr;
+    return stopped;
 }
 
 // CHANGED: replaces the old bleSpamRestartAdvertiserForMac which did a full deinit/init.
@@ -2236,7 +2248,10 @@ static void bleSpamRunScreen(const BleSpamSelection &selection, BleSpamConfig &c
             vTaskDelay(pdMS_TO_TICKS(1));
         }
 
-        bleSpamDeinitAdvertiser();
+        if (!bleSpamDeinitAdvertiser()) {
+            displayError("Failed to stop BLE", true);
+            return;
+        }
         restart = bleSpamStoppedPrompt(selection, runState.sent_count);
     } while (restart);
 }

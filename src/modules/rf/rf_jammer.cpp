@@ -35,22 +35,22 @@ RFJamMode RFJammer::showModeMenu(bool defaultFull) {
             drawMainBorderWithTitle("RF JAMMER MODE");
             tft.setTextSize(FP);
 
-            int y = BORDER_PAD_Y + FM * LH + 4;
-            int lineH = max(14, tftHeight / (modeCount + 4));
+            int y = BORDER_PAD_Y + AR_LINE_H + 2;
+            int lineH = AR_LINE_H;
 
             for (int i = 0; i < modeCount; i++) {
                 int itemY = y + i * lineH;
                 uint16_t fg = (i == menuIdx) ? bruceConfig.bgColor : bruceConfig.priColor;
                 uint16_t bg = (i == menuIdx) ? accent : bruceConfig.bgColor;
 
-                tft.fillRect(7, itemY, tftWidth - 14, lineH - 2, bg);
+                tft.fillRect(7, itemY, tftWidth - 14, lineH, bg);
                 tft.setTextColor(fg, bg);
-                tft.drawCentreString(JAM_MODE_NAMES[i], tftWidth / 2, itemY + 2, 1);
+                drawUiString(JAM_MODE_NAMES[i], 7, itemY, tftWidth - 14, 1);
             }
 
             // Description of selected mode
-            int descY = y + modeCount * lineH + 4;
-            tft.fillRect(7, descY, tftWidth - 14, lineH * 2, bruceConfig.bgColor);
+            int descY = y + modeCount * lineH + 1;
+            tft.fillRect(7, descY, tftWidth - 14, AR_LINE_H, bruceConfig.bgColor);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             const char *descs[] = {
                 "Max duty cycle continuous TX",
@@ -58,13 +58,13 @@ RFJamMode RFJammer::showModeMenu(bool defaultFull) {
                 "CC1101 HW random noise (PN9)",
                 "Sweep +/-5MHz around target"
             };
-            tft.drawCentreString(descs[menuIdx], tftWidth / 2, descY + 2, 1);
+            drawUiString(descs[menuIdx], 7, descY, tftWidth - 14, 1);
 
             // Footer
-            int footerY = tftHeight - BORDER_PAD_X - FP * LH - 2;
-            tft.fillRect(7, footerY, tftWidth - 14, FP * LH, bruceConfig.bgColor);
+            int footerY = tftHeight - BORDER_OFFSET_FROM_SCREEN_EDGE - AR_LINE_H;
+            tft.fillRect(7, footerY, tftWidth - 14, AR_LINE_H, bruceConfig.bgColor);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            tft.drawCentreString("[OK]Select [ESC]Back", tftWidth / 2, footerY, 1);
+            drawUiString("[OK]Select [ESC]Back", 7, footerY, tftWidth - 14, 1);
 
             redraw = false;
         }
@@ -118,19 +118,20 @@ void RFJammer::setup() {
 void RFJammer::display_banner() {
     drawMainBorderWithTitle("RF JAMMER");
 
-    int y = BORDER_PAD_Y + FM * LH + 4;
-    int lineH = max(14, tftHeight / 10);
+    int y = BORDER_PAD_Y + AR_LINE_H + 2;
+    int lineH = max(AR_LINE_H + 2, tftHeight / 10);
     tft.setTextSize(FP);
     char buf[40];
     uint16_t accent = getComplementaryColor2(bruceConfig.priColor);
 
     // Line 1: Mode badge (centered, accent rounded rect)
     const char *modeName = JAM_MODE_NAMES[jamMode];
-    int mbW = strlen(modeName) * 6 + 10;
+    String modeLabel = arTr(modeName);
+    int mbW = min(tftWidth - 24, (arIsArabic(modeLabel) ? arTextWidth(modeLabel) : (int)modeLabel.length() * 6) + 14);
     int mbX = (tftWidth - mbW) / 2;
     tft.fillRoundRect(mbX, y, mbW, lineH - 2, 3, accent);
     tft.setTextColor(bruceConfig.bgColor, accent);
-    tft.drawCentreString(modeName, tftWidth / 2, y + 2, 1);
+    drawUiString(modeLabel, mbX + 4, y, mbW - 8, 1);
     y += lineH;
 
     // Line 2: Frequency + Module badge
@@ -139,11 +140,12 @@ void RFJammer::display_banner() {
     snprintf(buf, sizeof(buf), "%.2f MHz", bruceConfigPins.rfFreq);
     tft.drawString(buf, 12, y + 2, 1);
     const char *modStr = isCC1101 ? "CC1101" : "RAW TX";
-    int mdW = strlen(modStr) * 6 + 8;
+    String moduleLabel = arTr(modStr);
+    int mdW = min(tftWidth / 2, (arIsArabic(moduleLabel) ? arTextWidth(moduleLabel) : (int)moduleLabel.length() * 6) + 12);
     int mdX = tftWidth - 12 - mdW;
     tft.fillRoundRect(mdX, y + 1, mdW, lineH - 3, 3, bruceConfig.priColor);
     tft.setTextColor(bruceConfig.bgColor, bruceConfig.priColor);
-    tft.drawCentreString(modStr, mdX + mdW / 2, y + 2, 1);
+    drawUiString(moduleLabel, mdX + 4, y, mdW - 8, 1);
     y += lineH;
 
     // Line 3: Timer + Stats
@@ -151,23 +153,21 @@ void RFJammer::display_banner() {
     tft.drawString("00:00", 12, y + 2, 1);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     if (jamMode == RF_JAM_SWEEP) {
-        tft.drawRightString("Sweeps: 0", tftWidth - 12, y + 2, 1);
+        drawUiString(arFormat("Sweeps: %lu", 0UL), 80, y, tftWidth - 92, 0);
     } else {
-        tft.drawRightString("Pulses: 0", tftWidth - 12, y + 2, 1);
+        drawUiString(arFormat("Pulses: %lu", 0UL), 80, y, tftWidth - 92, 0);
     }
     y += lineH;
 
-    y += lineH;
-
-    // Line 5: ACTIVE indicator with dot
-    tft.fillCircle(tftWidth / 2 - 50, y + lineH / 2, 4, accent);
+    // Line 4: ACTIVE indicator with dot
+    tft.fillCircle(15, y + lineH / 2, 4, accent);
     tft.setTextColor(accent, bruceConfig.bgColor);
-    tft.drawString("JAMMING ACTIVE", tftWidth / 2 - 38, y + 2, 1);
+    drawUiString("JAMMING ACTIVE", 25, y, tftWidth - 37, 1);
 
     // Footer
-    int footerY = tftHeight - BORDER_PAD_X - FP * LH - 2;
+    int footerY = tftHeight - BORDER_OFFSET_FROM_SCREEN_EDGE - AR_LINE_H;
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.drawCentreString("[ESC] Stop", tftWidth / 2, footerY, 1);
+    drawUiString("[ESC] Stop", 7, footerY, tftWidth - 14, 1);
 }
 
 void RFJammer::update_display(uint32_t elapsedMs) {
@@ -175,8 +175,8 @@ void RFJammer::update_display(uint32_t elapsedMs) {
     unsigned long mins = secs / 60;
     secs %= 60;
 
-    int y = BORDER_PAD_Y + FM * LH + 4;
-    int lineH = max(14, tftHeight / 10);
+    int y = BORDER_PAD_Y + AR_LINE_H + 2;
+    int lineH = max(AR_LINE_H + 2, tftHeight / 10);
     y += lineH * 2; // Skip to timer line
 
     uint16_t accent = getComplementaryColor2(bruceConfig.priColor);
@@ -189,17 +189,15 @@ void RFJammer::update_display(uint32_t elapsedMs) {
     snprintf(buf, sizeof(buf), "%02lu:%02lu", mins, secs);
     tft.drawString(buf, 12, y + 2, 1);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    if (jamMode == RF_JAM_SWEEP) {
-        snprintf(buf, sizeof(buf), "Sweeps: %lu", (unsigned long)sweepCount);
-    } else {
-        snprintf(buf, sizeof(buf), "P: %lu", (unsigned long)pulseCount);
-    }
-    tft.drawRightString(buf, tftWidth - 12, y + 2, 1);
+    String stats = jamMode == RF_JAM_SWEEP
+        ? arFormat("Sweeps: %lu", (unsigned long)sweepCount)
+        : arFormat("Pulses: %lu", (unsigned long)pulseCount);
+    drawUiString(stats, 80, y, tftWidth - 92, 0);
 
     // Blink activity dot
-    y += lineH * 2; // Skip to ACTIVE line
+    y += lineH; // Skip to ACTIVE line
     bool dotOn = (secs % 2 == 0);
-    tft.fillCircle(tftWidth / 2 - 50, y + lineH / 2, 4, dotOn ? accent : bruceConfig.bgColor);
+    tft.fillCircle(15, y + lineH / 2, 4, dotOn ? accent : bruceConfig.bgColor);
 }
 
 // ── FULL POWER: Maximum duty cycle continuous TX ────────────────
@@ -360,15 +358,15 @@ void RFJammer::run_noise_jammer() {
     uint32_t lastDisplayTime = startTime;
 
     // Update mode badge text for noise mode
-    int y = BORDER_PAD_Y + FM * LH + 4;
-    int lineH = max(14, tftHeight / 10);
-    y += lineH * 4; // ACTIVE line
+    int y = BORDER_PAD_Y + AR_LINE_H + 2;
+    int lineH = max(AR_LINE_H + 2, tftHeight / 10);
+    y += lineH * 3; // ACTIVE line
     uint16_t accent = getComplementaryColor2(bruceConfig.priColor);
     tft.fillRect(7, y, tftWidth - 14, lineH, bruceConfig.bgColor);
-    tft.fillCircle(tftWidth / 2 - 50, y + lineH / 2, 4, accent);
+    tft.fillCircle(15, y + lineH / 2, 4, accent);
     tft.setTextColor(accent, bruceConfig.bgColor);
     tft.setTextSize(FP);
-    tft.drawString("PN9 HW NOISE TX", tftWidth / 2 - 38, y + 2, 1);
+    drawUiString("PN9 HW NOISE TX", 25, y, tftWidth - 37, 1);
 
     uint8_t modCycle = 0;
     static const uint8_t modSchemes[] = {2, 0, 1}; // ASK, 2FSK, MSK
@@ -386,14 +384,12 @@ void RFJammer::run_noise_jammer() {
             ELECHOUSE_cc1101.SetTx();
 
             // Show current modulation on display
-            int modY = BORDER_PAD_Y + FM * LH + 4 + max(14, tftHeight / 10) * 4;
-            tft.fillRect(7, modY, tftWidth - 14, max(14, tftHeight / 10), bruceConfig.bgColor);
-            tft.fillCircle(tftWidth / 2 - 50, modY + max(14, tftHeight / 10) / 2, 4, accent);
+            int modY = BORDER_PAD_Y + AR_LINE_H + 2 + max(AR_LINE_H + 2, tftHeight / 10) * 3;
+            tft.fillRect(7, modY, tftWidth - 14, max(AR_LINE_H + 2, tftHeight / 10), bruceConfig.bgColor);
+            tft.fillCircle(15, modY + max(AR_LINE_H + 2, tftHeight / 10) / 2, 4, accent);
             tft.setTextColor(accent, bruceConfig.bgColor);
             tft.setTextSize(FP);
-            char modBuf[30];
-            snprintf(modBuf, sizeof(modBuf), "PN9 %s TX", modNames[modCycle]);
-            tft.drawString(modBuf, tftWidth / 2 - 38, modY + 2, 1);
+            drawUiString(arFormat("PN9 %s TX", modNames[modCycle]), 25, modY, tftWidth - 37, 1);
         }
 
         if (currentTime - lastDisplayTime >= 1000) {
@@ -487,8 +483,8 @@ void RFJammer::run_sweep_jammer() {
             lastDisplayTime = currentTime;
 
             // Update frequency display on sweep
-            int y = BORDER_PAD_Y + FM * LH + 4;
-            int lineH = max(14, tftHeight / 10);
+            int y = BORDER_PAD_Y + AR_LINE_H + 2;
+            int lineH = max(AR_LINE_H + 2, tftHeight / 10);
             y += lineH; // Freq line
             tft.fillRect(7, y, tftWidth - 14, lineH, bruceConfig.bgColor);
             tft.setTextSize(FP);

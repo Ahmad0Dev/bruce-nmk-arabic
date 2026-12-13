@@ -5,6 +5,7 @@
 #include "helpers_js.h"
 #include "keyboard_js.h"
 #include "user_classes_js.h"
+#include <new>
 
 typedef struct {
     ScrollableTextArea *area;
@@ -360,7 +361,8 @@ JSValue native_dialogCreateTextViewer(JSContext *ctx, JSValue *this_val, int arg
     }
 
     ScrollableTextArea *area =
-        new ScrollableTextArea(fontSize, startX, startY, width, height, false, indentWrappedLines);
+        new (std::nothrow) ScrollableTextArea(fontSize, startX, startY, width, height, false, indentWrappedLines);
+    if (!area) return JS_ThrowOutOfMemory(ctx);
     JSCStringBuf sb;
     const char *s = JS_ToCString(ctx, argv[0], &sb);
     area->fromString(s ? s : "");

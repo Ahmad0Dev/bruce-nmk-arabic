@@ -150,7 +150,7 @@ static bool parse_pcap_handshake(FS &fs, const String &path, HandshakeData &hs) 
         return false;
     }
 
-    if (gh.network != 105) padprintf("Warning: Network type %u (expected 105)\n", gh.network);
+    if (gh.network != 105) padprintln(arFormat("Warning: Network type %u (expected 105)", gh.network));
 
     bool have_m1 = false, have_m2 = false, have_m3 = false, have_beacon = false;
     const size_t MAX_PKT_READ = 8192;
@@ -857,10 +857,12 @@ static void crack_worker_task(void *arg) {
    Buffered wordlist reader
 ───────────────────────────────────────────────────────────── */
 struct WordlistReader {
-    File *file;
-    uint8_t *buf;
-    size_t cap, len, pos;
-    bool eof;
+    File *file = nullptr;
+    uint8_t *buf = nullptr;
+    size_t cap = 0, len = 0, pos = 0;
+    bool eof = true;
+
+    ~WordlistReader() { deinit(); }
 
     bool init(File *f) {
         file = f;
@@ -1012,7 +1014,7 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         return;
     }
 
-    xTaskCreatePinnedToCore(
+    BaseType_t workerCreated = xTaskCreatePinnedToCore(
         crack_worker_task,
         "crack_w",
         24576, // 24KB: ample headroom for the O3-inlined SHA1 hot path
@@ -1021,6 +1023,13 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
         NULL,
         0 // core 0
     );
+    if (workerCreated != pdPASS) {
+        vQueueDelete(shared.queue);
+        vSemaphoreDelete(shared.done_sem);
+        setCpuFrequencyMhz(CONFIG_ESP_DEFAULT_CPU_FREQ_MHZ);
+        displayError("Out of memory", true);
+        return;
+    }
 
     padprintln("Recovering...");
     padprintln("(Press SEL to abort)");
@@ -1077,8 +1086,10 @@ void wifi_crack_handshake(const String &wordlist_path, const String &pcap_path) 
 
     PwEntry sentinel;
     sentinel.len = 0;
-    xQueueSend(shared.queue, &sentinel, pdMS_TO_TICKS(500));
-    xSemaphoreTake(shared.done_sem, pdMS_TO_TICKS(5000));
+    // Do not free resources still reachable by the worker after a timeout.
+    // Cancellation already sets abort; normal completion finishes the last candidate.
+    xQueueSend(shared.queue, &sentinel, portMAX_DELAY);
+    xSemaphoreTake(shared.done_sem, portMAX_DELAY);
 
     vQueueDelete(shared.queue);
     vSemaphoreDelete(shared.done_sem);
@@ -1137,7 +1148,7 @@ void wifi_recover_menu() {
     const String WORDLIST_DIR = "/wordlists";
     if (!(*fs).exists(WORDLIST_DIR)) {
         if ((*fs).mkdir(WORDLIST_DIR)) padprintf("Created: %s\n", WORDLIST_DIR.c_str());
-        else padprintf("Warning: failed to create %s\n", WORDLIST_DIR.c_str());
+        else padprintln(arFormat("Warning: failed to create %s", WORDLIST_DIR.c_str()));
     }
 
     String wordlist = loopSD(*fs, true, "txt|lst|csv|*", WORDLIST_DIR);
@@ -1151,12 +1162,12 @@ void wifi_recover_menu() {
 
     if (!(*fs).exists(PCAP_ROOT)) {
         if ((*fs).mkdir(PCAP_ROOT)) padprintf("Created: %s\n", PCAP_ROOT.c_str());
-        else padprintf("Warning: failed to create %s\n", PCAP_ROOT.c_str());
+        else padprintln(arFormat("Warning: failed to create %s", PCAP_ROOT.c_str()));
     }
 
     if (!(*fs).exists(PCAP_DIR)) {
         if ((*fs).mkdir(PCAP_DIR)) padprintf("Created: %s\n", PCAP_DIR.c_str());
-        else padprintf("Warning: failed to create %s\n", PCAP_DIR.c_str());
+        else padprintln(arFormat("Warning: failed to create %s", PCAP_DIR.c_str()));
     }
 
     resetTftDisplay();

@@ -100,11 +100,11 @@ void HostInfo::setup(const Host &host) {
 
     ScrollableTextArea area = ScrollableTextArea("HOST INFO");
 
-    area.addLine("Host: " + host.ip.toString());
-    area.addLine("Mac: " + host.mac);
-    area.addLine("Manufacturer: " + getManufacturer(host.mac));
-    area.addLine("Scanning Ports... Wait");
-    area.addLine("Open TCP Ports: ");
+    area.addLine(arFormat("Host: %s", host.ip.toString().c_str()));
+    area.addLine(arFormat("Mac: %s", host.mac.c_str()));
+    area.addLine(arFormat("Manufacturer: %s", getManufacturer(host.mac).c_str()));
+    area.addUiLine("Scanning Ports... Wait");
+    area.addUiLine("Open TCP Ports: ");
 
     area.draw();
 

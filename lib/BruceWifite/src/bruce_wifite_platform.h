@@ -2,6 +2,7 @@
 #pragma once
 #include <stdbool.h>
 #include <stddef.h>
+#include <stdarg.h>
 #include <esp_wifi.h>
 #include <freertos/FreeRTOS.h>
 #include <freertos/task.h>
@@ -19,6 +20,8 @@ const char *wlan_hal_survey_status(void);
 size_t wf_checkpoint_read(const char *path,char *text,size_t cap);
 bool wf_checkpoint_write(const char *path,const char *text);
 void wf_checkpoint_remove(const char *path);
+void wf_ui_vformat(char *out, size_t cap, const char *fmt, va_list args);
+void wf_ui_label(char *out, size_t cap, const char *label, const char *value);
 bool wf_platform_prepare(void);
 void wf_platform_restore(void);
 #ifdef __cplusplus

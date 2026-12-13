@@ -8,6 +8,7 @@
  */
 #if !defined(LITE_VERSION)
 #include "ble_ninebot.h"
+#include "ble_common.h"
 #include "core/mykeyboard.h"
 #include "core/utils.h"
 #include <functional>
@@ -20,7 +21,7 @@
 #define UI_READ_DELAY 2000 // UI delay for read feedback
 
 
-static NimBLEScan *pBLEScan;
+static NimBLEScan *ninebotScan = nullptr;
 static NimBLEClient *pClient = nullptr;
 
 // Nordic UART Service (NUS)
@@ -32,6 +33,7 @@ bool scooterDisconnected = true;
 class ScooterClientCallbacks : public NimBLEClientCallbacks {
     void onDisconnect(NimBLEClient *client) { scooterDisconnected = true; }
 };
+static ScooterClientCallbacks scooterClientCallbacks;
 
 static const uint8_t max2Gpayload[] = {
     0x55, 0xAB, 0x4D, 0x41, 0x58, 0x32, 0x53, 0x63, 0x6F, 0x6F, 0x74, 0x65, 0x72, 0x5F, 0x31
@@ -84,8 +86,28 @@ buildModelOptions(NimBLERemoteCharacteristic *pTXChar, std::vector<Option> &devi
 
 BLENinebot::BLENinebot() { setup(); }
 BLENinebot::~BLENinebot() {
-    if (!scooterDisconnected) pClient->disconnect();
-    pBLEScan->clearResults();
+    // deleteClient also handles pending connect/disconnect and owns the client.
+    bool clientReleased = true;
+    if (pClient) {
+        clientReleased = NimBLEDevice::deleteClient(pClient);
+        // The library retains ownership if deletion is deferred or fails. Its
+        // static callback outlives this tool, so do not manually delete either.
+        pClient = nullptr;
+    }
+    if (ninebotScan && NimBLEDevice::isInitialized()) {
+        ninebotScan->stop();
+        ninebotScan->clearResults();
+    }
+    ninebotScan = nullptr;
+    // Only stop a host this instance started. A pre-existing host belongs to
+    // its earlier user and must survive this tool's success or failure paths.
+    if (ownsBleHost) {
+        if (!stopBLEStack()) displayError("Failed to stop BLE", true);
+        ownsBleHost = false;
+    } else if (!clientReleased) {
+        displayError("Failed to stop BLE", true);
+    }
+    scooterDisconnected = true;
 }
 
 void BLENinebot::clientDisconnect() {
@@ -99,14 +121,26 @@ void BLENinebot::setup() {
     tft.setTextSize(FP);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
 
-    NimBLEDevice::init("");
-    pBLEScan = NimBLEDevice::getScan();
-    pBLEScan->setActiveScan(true);
-    pBLEScan->setInterval(SCAN_INTERVAL);
-    pBLEScan->setWindow(SCAN_WINDOW);
+    ownsBleHost = !NimBLEDevice::isInitialized();
+    if (!NimBLEDevice::init("")) {
+        displayError("Failed to init BLE", true);
+        return;
+    }
+    ninebotScan = NimBLEDevice::getScan();
+    if (ninebotScan == nullptr) {
+        displayError("Out of memory", true);
+        return;
+    }
+    ninebotScan->setActiveScan(true);
+    ninebotScan->setInterval(SCAN_INTERVAL);
+    ninebotScan->setWindow(SCAN_WINDOW);
 
     pClient = NimBLEDevice::createClient();
-    pClient->setClientCallbacks(new ScooterClientCallbacks(), false);
+    if (pClient == nullptr) {
+        displayError("Out of memory", true);
+        return;
+    }
+    pClient->setClientCallbacks(&scooterClientCallbacks, false);
     pClient->setConnectTimeout(3);
 
     delay(CMD_DELAY);
@@ -115,7 +149,7 @@ void BLENinebot::setup() {
 
 void BLENinebot::redrawMainBorder() {
     drawMainBorder();
-    tft.drawString("-=Ninebot Tuning=-", (tftWidth / 2) - ((18 * 6) / 2), 12);
+    drawUiString("-=Ninebot Tuning=-", 8, 12, tftWidth - 16, 1);
 }
 
 void BLENinebot::loop() {
@@ -124,13 +158,13 @@ void BLENinebot::loop() {
     while (!check(EscPress)) {
         redrawMainBorder();
         displayTextLine("Scanning...");
-        NimBLEScanResults results = pBLEScan->getResults(SCAN_TIME * 1000, false);
+        NimBLEScanResults results = ninebotScan->getResults(SCAN_TIME * 1000, false);
         if (check(EscPress)) return;
 
         if (results.getCount() == 0) {
             displayTextLine("No Scooter found. Retry...");
             delay(UI_READ_DELAY);
-            pBLEScan->clearResults();
+            ninebotScan->clearResults();
             deviceSelection.clear();
             continue;
         }
@@ -194,7 +228,7 @@ void BLENinebot::loop() {
 
         if (returnToMenu) return;
 
-        pBLEScan->clearResults();
+        ninebotScan->clearResults();
     }
 }
 #endif

@@ -232,7 +232,7 @@ void ARPScanner::setup() {
 
 ScanHostMenu:
     if (hostslist_eth.empty()) {
-        tft.println("No hosts found");
+        uiPrintln("No hosts found");
         delay(2000);
         return;
     }

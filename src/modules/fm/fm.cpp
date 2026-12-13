@@ -14,13 +14,13 @@ void set_frq(uint16_t frq) { fm_station = frq; }
 void fm_banner() {
     tft.fillScreen(bruceConfig.bgColor);
     tft.setCursor(10, 10);
-    tft.drawCentreString("~== Bruce Radio ==~", tftWidth / 2, 10, SMOOTH_FONT);
+    drawUiString("Bruce Radio", 4, 6, tftWidth - 8, 1);
     delay(500);
 }
 
 uint16_t fm_scan() {
     if (!fm_begin()) { return 0; }
-    char display_freq[16];
+
     uint16_t f = 8750;
     uint16_t min_noise;
     uint16_t freq_candidate = f;
@@ -47,9 +47,10 @@ uint16_t fm_scan() {
         }
     }
 
-    sprintf(display_freq, "Found %d MHz", freq_candidate);
+    // Si4713 frequencies use 10 kHz units; render the measured MHz value.
+    String foundFrequency = arFormat("Found %.2f MHz", freq_candidate / 100.0);
     tft.fillScreen(bruceConfig.bgColor);
-    displayTextLine(display_freq);
+    displayTextLine(foundFrequency);
     while (!check(EscPress) && !check(SelPress)) { delay(100); }
 
     return freq_candidate;
@@ -231,27 +232,25 @@ bool fm_begin() {
 bool fm_setup(bool traffic_alert, bool silent) {
     int tx_power = 115;
 
-    // Set module as running
-    is_running = true;
-
     // Clear screen
     if (!silent) {
         fm_banner();
         tft.setCursor(10, 30);
         Serial.println("Setup Si4713");
-        tft.println(" Setup Si4713");
+        uiPrintln("Setup Si4713");
         delay(1000);
     }
 
     if (!fm_begin()) { // begin with address 0x63 (CS high default)
+        is_running = false;
         return false;
     }
+    is_running = true;
 
     if (!silent) {
         Serial.print("\nTX power: ");
         Serial.println(tx_power);
-        tft.print("\n TX power: ");
-        tft.println(tx_power);
+        uiPrintln(arFormat("TX power: %d", tx_power));
     }
     radio.setTXpower(tx_power); // dBuV, 88-115 max
 
@@ -262,11 +261,7 @@ bool fm_setup(bool traffic_alert, bool silent) {
         Serial.print(fm_station % 100);
         Serial.println(" MHz");
 
-        tft.print(" Tuning: ");
-        tft.print(fm_station / 100);
-        tft.print('.');
-        tft.print(fm_station % 100);
-        tft.println(" MHz");
+        uiPrintln(arFormat("Tuning: %.2f MHz", fm_station / 100.0));
     }
 
     radio.tuneFM(fm_station); // Specified frequency
@@ -283,13 +278,13 @@ bool fm_setup(bool traffic_alert, bool silent) {
 
     if (!silent) {
         Serial.println("RDS on!");
-        tft.println(" RDS on!");
+        uiPrintln("RDS on!");
     }
     // Set traffic announcement
     if (traffic_alert) {
         if (!silent) {
             Serial.println("TA on!");
-            tft.println(" TA on!");
+            uiPrintln("TA on!");
         }
         radio.setProperty(SI4713_PROP_TX_RDS_PS_MISC, 0x1018);
     } else {

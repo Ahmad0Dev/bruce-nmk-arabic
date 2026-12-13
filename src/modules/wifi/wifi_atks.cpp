@@ -170,14 +170,14 @@ void wsl_bypasser_send_raw_frame(const wifi_ap_record_t *ap_record, uint8_t chan
 void wifi_atk_info(const String &tssid, const String &mac, uint8_t channel) {
     drawMainBorder();
     tft.setTextColor(bruceConfig.priColor);
-    int rowStep = LH * FP + 10;
+    int rowStep = max(AR_LINE_H + 4, LH * FP + 10);
     int row1Y = BORDER_PAD_Y + FM * LH + 4;
-    tft.drawCentreString("-=Information=-", tft.width() / 2, BORDER_PAD_Y, SMOOTH_FONT);
-    tft.drawString("AP: " + tssid, BORDER_PAD_X, row1Y);
-    tft.drawString("Channel: " + String(channel), BORDER_PAD_X, row1Y + rowStep);
+    drawUiString("-=Information=-", BORDER_PAD_X, BORDER_PAD_Y, tftWidth-2*BORDER_PAD_X, 1);
+    tft.drawString(arFormat("AP: %s", tssid.c_str()), BORDER_PAD_X, row1Y);
+    tft.drawString(arFormat("Channel: %d", channel), BORDER_PAD_X, row1Y + rowStep);
     tft.drawString(mac, BORDER_PAD_X, row1Y + 2 * rowStep);
     tft.drawString(
-        "Press " + String(BTN_ALIAS) + " to act", BORDER_PAD_X, tftHeight - BORDER_PAD_X - LH * FP
+        arFormat("Press %s to act", String(BTN_ALIAS).c_str()), BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H
     );
     vTaskDelay(200 / portTICK_PERIOD_MS);
     SelPress = false;
@@ -368,7 +368,7 @@ ScanNets:
             channel = record.primary;
             wsl_bypasser_send_raw_frame(&record, record.primary, _default_target);
             tft.setCursor(10, tftHeight - 45);
-            tft.println("Channel " + String(record.primary) + "    ");
+            uiPrintln(arFormat("Channel: %d", record.primary));
             for (int i = 0; i < 100; i++) {
                 send_raw_frame(deauth_frame, sizeof(deauth_frame_default));
                 count += 3;
@@ -379,11 +379,11 @@ ScanNets:
         if (millis() - lastTime > 2000) {
             drawMainBorderWithTitle("Deauth Flood");
             tft.setCursor(10, tftHeight - 25);
-            tft.print("Frames:               ");
+            uiPrint("Frames:");
             tft.setCursor(10, tftHeight - 25);
-            tft.println("Frames: " + String(count / 2) + "/s   ");
+            uiPrintln(arFormat("Frames: %s/s", String(count / 2).c_str()));
             tft.setCursor(10, tftHeight - 45);
-            tft.println("Channel " + String(channel) + "    ");
+            uiPrintln(arFormat("Channel: %d", channel));
             count = 0;
             lastTime = millis();
         }
@@ -398,6 +398,7 @@ ScanNets:
 uint8_t targetBssid[6];
 #if !defined(LITE_VERSION)
 void capture_handshake(const String &tssid, const String &mac, uint8_t channel) {
+    SnifferSession snifferSession;
     cleanlyStopWebUiForWiFiFeature();
 
     hsTracker = HandshakeTracker();
@@ -496,7 +497,7 @@ void capture_handshake(const String &tssid, const String &mac, uint8_t channel) 
     vTaskDelay(pdMS_TO_TICKS(100));
     esp_wifi_set_storage(WIFI_STORAGE_RAM);
 
-    if (!sniffer_prepare_storage(fs, !isLittleFS)) {
+    if (!snifferSession.prepare(fs, !isLittleFS)) {
         displayError("Sniffer queue error", true);
         return;
     }
@@ -581,13 +582,13 @@ void capture_handshake(const String &tssid, const String &mac, uint8_t channel) 
 
             if (tftHeight > 135) {
                 tft.setTextColor(hsTracker.msg1 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 1: " + String(hsTracker.msg1 ? "Captured" : "None"));
+                padprintln(arFormat("EAPOL MSG %d: %s", 1, arTr(hsTracker.msg1 ? "Captured" : "None").c_str()));
                 tft.setTextColor(hsTracker.msg2 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 2: " + String(hsTracker.msg2 ? "Captured" : "None"));
+                padprintln(arFormat("EAPOL MSG %d: %s", 2, arTr(hsTracker.msg2 ? "Captured" : "None").c_str()));
                 tft.setTextColor(hsTracker.msg3 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 3: " + String(hsTracker.msg3 ? "Captured" : "None"));
+                padprintln(arFormat("EAPOL MSG %d: %s", 3, arTr(hsTracker.msg3 ? "Captured" : "None").c_str()));
                 tft.setTextColor(hsTracker.msg4 ? TFT_GREEN : TFT_RED, bruceConfig.bgColor);
-                padprintln("        EAPOL MSG 4: " + String(hsTracker.msg4 ? "Captured" : "None"));
+                padprintln(arFormat("EAPOL MSG %d: %s", 4, arTr(hsTracker.msg4 ? "Captured" : "None").c_str()));
                 tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             } else {
                 tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
@@ -602,7 +603,7 @@ void capture_handshake(const String &tssid, const String &mac, uint8_t channel) 
                 tft.print(" 4");
                 if (hsTracker.msg1 && hsTracker.msg2 && hsTracker.msg3 && hsTracker.msg4) {
                     tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-                    tft.println(" > All Captured");
+                    uiPrintln("All Captured");
                 } else tft.println("");
             }
 
@@ -610,17 +611,17 @@ void capture_handshake(const String &tssid, const String &mac, uint8_t channel) 
             if (phase != CAPTURED) {
                 unsigned long remaining = deauthInterval() - (millis() - autoDeauthTimer);
                 if (remaining > deauthInterval()) remaining = 0;
-                tft.println(", more in " + String(remaining / 1000) + "s  [OK]");
+                uiPrintln(arFormat("more in %lus [OK]", remaining / 1000));
             } else tft.println();
 
             if (phase != CAPTURED) {
-                padprintln("Press " + String(BTN_ALIAS) + " to deauth");
+                padprintln(arFormat("Press %s to deauth", String(BTN_ALIAS).c_str()));
             } else {
                 tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
                 padprintln("Handshake saved!        ");
                 tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             }
-            tft.drawString("Press Esc to exit", 10, tftHeight - 20);
+            drawUiString("Press Esc to exit", 10, tftHeight - AR_LINE_H - 4, tftWidth - 20);
 
             needRedraw = false;
         }

@@ -33,13 +33,14 @@
 #include <lwip/sys.h>
 #include <lwip/timeouts.h>
 
-DHCPStarvation::DHCPStarvation() {
+DHCPStarvation::DHCPStarvation() : p(nullptr), netif(nullptr), ethernet_frame(nullptr) {
     setup();
+    if (!p || !netif) return;
     show_gui();
     loop();
 }
 
-DHCPStarvation::~DHCPStarvation() { pbuf_free(p); }
+DHCPStarvation::~DHCPStarvation() { if (p) pbuf_free(p); }
 
 void DHCPStarvation::show_gui() {
     drawMainBorderWithTitle("DHCP Starvation");

@@ -1,4 +1,5 @@
 #include "rf_waterfall.h"
+#include "rf_module_scope.h"
 #include "core/spectrum_plot.h"
 #ifndef TFT_MOSI
 #define TFT_MOSI -1
@@ -17,6 +18,8 @@ void rf_waterfall() {
     }
 
     ELECHOUSE_cc1101.setRxBW(200);
+    // The menu does not receive. Each run owns its own radio session below.
+    deinitRfModule();
     int option, idx = 0;
 select:
 
@@ -102,7 +105,15 @@ void rf_waterfall_run() {
         f_end = t;
     }
 
-    initRfModule("rx", f_start);
+    if (!initRfModule("rx", f_start)) {
+        free(env);
+        free(disp);
+        free(envPeak);
+        plot.end();
+        displayError("CC1101 not found!", true);
+        return;
+    }
+    RfModuleCleanup radioCleanup;
     ELECHOUSE_cc1101.setRxBW(200);
 
     // Five evenly spaced frequency ticks under the plot; redrawn when panning.
@@ -184,7 +195,7 @@ void rf_waterfall_run() {
         if (millis() - lastStatus >= 350) {
             lastStatus = millis();
             float peakFreq = f_start + (f_end - f_start) * maxBin / (WF_BINS - 1);
-            plot.status(String(maxRssi) + "dBm @" + String(peakFreq, 3) + "MHz  UP/DN pan");
+            plot.status(arFormat("%ddBm @%.3fMHz  UP/DN pan", maxRssi, (double)peakFreq));
         }
 
         // Pan the whole window and refresh the ruler + peak history.
@@ -208,6 +219,5 @@ void rf_waterfall_run() {
     free(envPeak);
     plot.end();
     returnToMenu = true;
-    deinitRfModule();
     delay(10);
 }

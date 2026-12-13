@@ -5,6 +5,7 @@
 #include "helpers_js.h"
 
 extern "C" {
+void uart_js_release();
 JSValue native_uart_begin(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv);
 JSValue native_uart_write(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv);
 JSValue native_uart_read(JSContext *ctx, JSValue *this_val, int argc, JSValue *argv);

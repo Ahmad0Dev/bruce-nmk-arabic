@@ -144,11 +144,12 @@ void nrf_jammer() {
             if (redraw) {
                 drawMainBorderWithTitle("NRF JAMMER", false);
                 printSubtitle("NRF function Jammer");
-                padprintln("STATUS : " + String(NRFOnline) + " ACTIVE");
+                padprintln(arFormat("STATUS: %d ACTIVE", NRFOnline));
                 String _modeName = String(modes[modeIndex].name) + "            ";
                 _modeName = _modeName.substring(0, 13);
-                padprintln("MODE : " + _modeName);
-                padprintln("HOP  : " + String(hopping_mode == 0 ? "Sequential " : "FHSS        "));
+                _modeName.trim();
+                padprintln(arFormat("MODE: %s", arTr(_modeName).c_str()));
+                padprintln(arFormat("HOP: %s", arTr(hopping_mode == 0 ? "Sequential" : "FHSS").c_str()));
                 padprintln("");
                 padprintln("> Switch Mode: Next/Prev");
                 padprintln("> Hop Mode: Sel");

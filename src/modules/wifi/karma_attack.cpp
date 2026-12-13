@@ -2,6 +2,7 @@
 #include "karma_attack.h"
 #include "FS.h"
 #include "core/display.h"
+#include "core/scrollableTextArea.h"
 #include "core/mykeyboard.h"
 #include "core/sd_functions.h"
 #include "core/wifi/webInterface.h"
@@ -2437,78 +2438,34 @@ void updateKarmaDisplay() {
         int y = BORDER_PAD_Y;
         tft.setCursor(BORDER_PAD_X, y);
 
-        if (karmaPaused) {
-            tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-            tft.setCursor(BORDER_PAD_X, y);
-            tft.print("KARMA PAUSED");
-            tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            y += LH + 2;
-        }
-
-        padprint("Total:" + String(totalProbes));
-        padprint("Uniq:" + String(uniqueClients), 7);
-        padprint("Act:" + String(activeNetworks.size()), 13);
-        padprintln("Pend:" + String(pendingPortals.size()), 19);
-
-        padprint("Queue:" + String(responseQueue.size()));
-        padprint("Beac:" + String(beaconsSent), 7);
-        padprint("Karma:" + String(karmaResponsesSent), 13);
-        padprintln("Clone:" + String(cloneAttacksLaunched), 19);
-
-        padprint("Port:" + String(autoPortalsLaunched) + "/" + String(activePortalCount()));
-        padprint("HS:" + String(handshakeBuffer.size()), 10);
-        padprintln("PMKID:" + String(pmkidCaptured), 16);
-
-        padprint("Ch:" + String(pgm_read_byte(&karma_channels[channl % 14])));
-        String hopStatus = String(auto_hopping ? "Auto:" : "Man:") + String(hop_interval) + "ms";
-        padprintln(hopStatus, 7);
-
+        // Every live metric remains available without overlapping Arabic columns.
+        // Pages rotate while the existing channel/menu keys keep their original actions.
+        std::vector<String> rows;
+        const char *mode=karmaMode==MODE_BROADCAST?"BROADCAST":karmaMode==MODE_FULL?"FULL":"PASSIVE";
+        rows.push_back(arFormat("Status: %s",arTr(karmaPaused?"KARMA PAUSED":mode).c_str()));
+        rows.push_back(arFormat("Probes: %s Unique: %s",String(totalProbes).c_str(),String(uniqueClients).c_str()));
+        rows.push_back(arFormat("Active: %u Pending: %u",(unsigned)activeNetworks.size(),(unsigned)pendingPortals.size()));
+        rows.push_back(arFormat("Queue: %u Beacons: %s",(unsigned)responseQueue.size(),String(beaconsSent).c_str()));
+        rows.push_back(arFormat("Responses: %s Clones: %s",String(karmaResponsesSent).c_str(),String(cloneAttacksLaunched).c_str()));
+        rows.push_back(arFormat("Portals: %s/%s",String(autoPortalsLaunched).c_str(),String(activePortalCount()).c_str()));
+        rows.push_back(arFormat("Handshakes: %u PMKID: %s",(unsigned)handshakeBuffer.size(),String(pmkidCaptured).c_str()));
+        rows.push_back(arFormat("CH%u %s %lums",(unsigned)pgm_read_byte(&karma_channels[channl%14]),arTr(auto_hopping?"Auto":"Manual").c_str(),(unsigned long)hop_interval));
         char macStr[18];
-        snprintf(
-            macStr,
-            sizeof(macStr),
-            "%02X:%02X:%02X:%02X:%02X:%02X",
-            currentBSSID[0],
-            currentBSSID[1],
-            currentBSSID[2],
-            currentBSSID[3],
-            currentBSSID[4],
-            currentBSSID[5]
-        );
-        padprint("MAC:" + String(macStr));
-
-        String modeText = "";
-        switch (karmaMode) {
-            case MODE_PASSIVE: modeText = "PASSIVE"; break;
-            case MODE_BROADCAST: modeText = "BROADCAST"; break;
-            case MODE_FULL: modeText = "FULL"; break;
-            default: modeText = "PASSIVE"; break;
+        snprintf(macStr,sizeof(macStr),"%02X:%02X:%02X:%02X:%02X:%02X",currentBSSID[0],currentBSSID[1],currentBSSID[2],currentBSSID[3],currentBSSID[4],currentBSSID[5]);
+        rows.push_back(arFormat("MAC: %s",macStr));
+        if(templateSelected&&!selectedTemplate.name.isEmpty()) rows.push_back(arFormat("Template: %s",selectedTemplate.name.c_str()));
+        if(activePortal!=nullptr) {
+            unsigned long age=currentTime-activePortal->launchTime;
+            unsigned long left=(age>=PORTAL_MAX_IDLE)?0:(PORTAL_MAX_IDLE-age)/1000;
+            rows.push_back(arFormat("Portal: %s (%lus)",activePortal->ssid.c_str(),left));
         }
-        padprintln(modeText, 3);
-
-        if (templateSelected && !selectedTemplate.name.isEmpty()) {
-            String templateText = "Template:" + selectedTemplate.name;
-            if (templateText.length() > 40) templateText = templateText.substring(0, 37) + "...";
-            padprintln(templateText);
-        }
-
-        if (activePortal != nullptr) {
-            unsigned long portalAge = currentTime - activePortal->launchTime;
-            unsigned long portalLeftMs = (portalAge >= PORTAL_MAX_IDLE) ? 0 : (PORTAL_MAX_IDLE - portalAge);
-            unsigned long portalLeftSec = portalLeftMs / 1000;
-
-            String portalText = "Active Portal: " + activePortal->ssid;
-            padprintln(portalText + "(" + String(portalLeftSec) + "s)");
-        }
-
-        if (broadcastAttack.isActive()) {
-            padprintln("Broadcast:" + broadcastAttack.getProgressString());
-        } else {
-            padprintln("");
-        }
-
-        tft.setCursor(10, tftHeight - 15);
-        tft.print("SEL/ESC:Menu | Prev/Next:Channel");
+        if(broadcastAttack.isActive()) rows.push_back(arFormat("Broadcast: %s",broadcastAttack.getProgressString().c_str()));
+        const int rowH=AR_LINE_H+2,foot=tftHeight-AR_LINE_H-4;
+        const int perPage=max(1,(foot-BORDER_PAD_Y)/rowH);
+        const int pages=(rows.size()+perPage-1)/perPage,page=(currentTime/4000)%pages;
+        for(int i=0;i<perPage&&page*perPage+i<(int)rows.size();++i)
+            tft.drawString(rows[page*perPage+i],BORDER_PAD_X,BORDER_PAD_Y+i*rowH,1);
+        drawUiString(arFormat("SEL/ESC menu | PREV/NEXT CH | %d/%d",page+1,pages),10,foot,tftWidth-20);
     }
 }
 
@@ -2771,25 +2728,17 @@ void karma_setup() {
             std::vector<Option> options = {
                 {"Enhanced Stats",
                  [&]() {
-                     drawMainBorderWithTitle("ADVANCED STATS");
-                     int y = BORDER_PAD_Y;
-                     tft.setTextSize(FP);
-                     tft.setCursor(BORDER_PAD_X, y);
-                     padprint("Total: " + String(totalProbes));
-                     padprintln("Unique: " + String(uniqueClients), 10);
-                     padprint("Karma: " + String(karmaResponsesSent));
-                     padprintln("Beacons: " + String(beaconsSent), 10);
-                     padprint("Active: " + String(activeNetworks.size()));
-                     padprintln("Pending: " + String(pendingPortals.size()), 10);
-                     padprint("Portals: " + String(activePortalCount()));
-                     padprintln("Blacklist: " + String(macBlacklist.size()), 10);
-                     padprint("PMKID: " + String(pmkidCaptured));
-                     padprintln("Handshakes: " + String(handshakeBuffer.size()), 10);
-                     padprintln("Sel: Back");
-                     while (!check(SelPress) && !check(EscPress)) {
-                         if (check(PrevPress)) break;
-                         delay(50);
-                     }
+                     ScrollableTextArea area("ADVANCED STATS");
+                     area.addLine(arFormat("Probes: %s",String(totalProbes).c_str()));
+                     area.addLine(arFormat("Unique clients: %s",String(uniqueClients).c_str()));
+                     area.addLine(arFormat("Responses: %s",String(karmaResponsesSent).c_str()));
+                     area.addLine(arFormat("Beacons: %s",String(beaconsSent).c_str()));
+                     area.addLine(arFormat("Active: %u Pending: %u",(unsigned)activeNetworks.size(),(unsigned)pendingPortals.size()));
+                     area.addLine(arFormat("Active portals: %s",String(activePortalCount()).c_str()));
+                     area.addLine(arFormat("Blacklist: %u",(unsigned)macBlacklist.size()));
+                     area.addLine(arFormat("PMKID: %s",String(pmkidCaptured).c_str()));
+                     area.addLine(arFormat("Handshakes: %u",(unsigned)handshakeBuffer.size()));
+                     area.show();
                      screenNeedsRedraw = true;
                  }                   },
 
@@ -2985,28 +2934,11 @@ void karma_setup() {
                           }},
                          {"Database Info",
                  [&]() {
-                              drawMainBorderWithTitle("SSID DATABASE");
-                              int rowStep = LH * FP + 7;
-                              int y = BORDER_PAD_Y + FM * LH;
-                              tft.setTextSize(FP);
-                              tft.fillRect(
-                                  BORDER_PAD_X, y - LH * FP, tftWidth - 2 * BORDER_PAD_X, 3 * rowStep + LH * FP,
-                                  bruceConfig.bgColor
-                              );
-                              size_t total = SSIDDatabase::getCount();
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Total SSIDs: " + String(total));
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Cached: streaming");
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Progress: " + broadcastAttack.getProgressString());
-                              tft.setCursor(BORDER_PAD_X, tftHeight - BORDER_PAD_X - LH * FP);
-                              drawUiString("Sel: Back", BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H,
-                                           tftWidth - 2 * BORDER_PAD_X, 0);
-                              while (!check(SelPress) && !check(EscPress)) delay(50);
+                              ScrollableTextArea area("SSID DATABASE");
+                              area.addLine(arFormat("Total SSIDs: %u",(unsigned)SSIDDatabase::getCount()));
+                              area.addUiLine("Cached: streaming");
+                              area.addLine(arFormat("Progress: %s",broadcastAttack.getProgressString().c_str()));
+                              area.show();
                           }},
                          {"Set Speed",
                  [&]() {
@@ -3179,39 +3111,14 @@ void karma_setup() {
                                                  }});
                      broadcastOptions.push_back(
                          {"Show Stats", [&]() {
-                              drawMainBorderWithTitle("BROADCAST STATS");
-                              int rowStep = LH * FP + 7;
-                              int y = BORDER_PAD_Y;
-                              tft.setTextSize(FP);
-                              size_t totalSSIDs = SSIDDatabase::getCount();
-                              size_t currentPos = broadcastAttack.getCurrentPosition();
-                              float progress = broadcastAttack.getProgressPercent();
-                              BroadcastStats stats = broadcastAttack.getStats();
-
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Total SSIDs: " + String(totalSSIDs));
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Progress: " + String(progress, 1) + "%");
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Broadcasts: " + String(stats.totalBroadcasts));
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print("Responses: " + String(stats.totalResponses));
-                              tft.setCursor(BORDER_PAD_X, y);
-                              y += rowStep;
-                              tft.print(
-                                  "Status: " + String(broadcastAttack.isActive() ? "ACTIVE" : "INACTIVE")
-                              );
-                              tft.setCursor(BORDER_PAD_X, tftHeight - BORDER_PAD_X - LH * FP);
-                              drawUiString("Sel: Back", BORDER_PAD_X, tftHeight - BORDER_PAD_X - AR_LINE_H,
-                                           tftWidth - 2 * BORDER_PAD_X, 0);
-                              while (!check(SelPress) && !check(EscPress)) {
-                                  if (check(PrevPress)) break;
-                                  delay(50);
-                              }
+                              ScrollableTextArea area("BROADCAST STATS");
+                              BroadcastStats stats=broadcastAttack.getStats();
+                              area.addLine(arFormat("Total SSIDs: %u",(unsigned)SSIDDatabase::getCount()));
+                              area.addLine(arFormat("Progress: %.1f%%",broadcastAttack.getProgressPercent()));
+                              area.addLine(arFormat("Broadcasts: %s",String(stats.totalBroadcasts).c_str()));
+                              area.addLine(arFormat("Responses: %s",String(stats.totalResponses).c_str()));
+                              area.addLine(arFormat("Status: %s",arTr(broadcastAttack.isActive()?"ACTIVE":"INACTIVE").c_str()));
+                              area.show();
                           }}
                      );
                      broadcastOptions.push_back({"Back", [&]() {}});
@@ -3265,30 +3172,21 @@ void karma_setup() {
 
                 {"Show Stats",
                  [&]() {
-                     drawMainBorderWithTitle("KARMA STATS");
-                     int y = BORDER_PAD_Y;
-                     tft.setTextSize(FP);
-                     tft.setCursor(BORDER_PAD_X, y);
-                     padprint("Probes: " + String(totalProbes));
-                     padprintln("Uniq Clients: " + String(uniqueClients), 11);
-                     padprint("Responses: " + String(karmaResponsesSent));
-                     padprintln("Portals: " + String(autoPortalsLaunched), 11);
-                     padprint("Clone Atks: " + String(cloneAttacksLaunched));
-                     padprintln("Deauth Pkt: " + String(deauthPacketsSent), 11);
-                     int vulnCount = 0;
-                     for (const auto &clientPair : clientBehaviors)
-                         if (clientPair.second.isVulnerable) vulnCount++;
-                     padprint("Vulnerable: " + String(vulnCount));
-                     padprintln("Pend Atks: " + String(pendingPortals.size()), 11);
-                     padprint("Act Portal: " + String(activePortalCount()));
-                     padprintln("PMKID Capt: " + String(pmkidCaptured), 11);
-                     padprintln("Handshakes: " + String(handshakeBuffer.size()));
-                     padprintln("");
-                     padprintln("Sel: Back");
-                     while (!check(SelPress) && !check(EscPress)) {
-                         if (check(PrevPress)) break;
-                         delay(50);
-                     }
+                     ScrollableTextArea area("KARMA STATS");
+                     area.addLine(arFormat("Probes: %s",String(totalProbes).c_str()));
+                     area.addLine(arFormat("Unique clients: %s",String(uniqueClients).c_str()));
+                     area.addLine(arFormat("Responses: %s",String(karmaResponsesSent).c_str()));
+                     area.addLine(arFormat("Portals: %s",String(autoPortalsLaunched).c_str()));
+                     area.addLine(arFormat("Clones: %s",String(cloneAttacksLaunched).c_str()));
+                     area.addLine(arFormat("Deauth packets: %s",String(deauthPacketsSent).c_str()));
+                     int vulnCount=0;
+                     for(const auto &clientPair:clientBehaviors) if(clientPair.second.isVulnerable) ++vulnCount;
+                     area.addLine(arFormat("Vulnerable: %d",vulnCount));
+                     area.addLine(arFormat("Pending: %u",(unsigned)pendingPortals.size()));
+                     area.addLine(arFormat("Active portals: %s",String(activePortalCount()).c_str()));
+                     area.addLine(arFormat("PMKID: %s",String(pmkidCaptured).c_str()));
+                     area.addLine(arFormat("Handshakes: %u",(unsigned)handshakeBuffer.size()));
+                     area.show();
                      screenNeedsRedraw = true;
                  }},
 

@@ -114,7 +114,7 @@ void displayScore() {
     tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
     tft.setTextSize(FM);
     tft.setCursor(0, 0);
-    tft.printf("Score: %d", score);
+    uiPrintf("Score: %d", score);
 }
 
 void shark_setup() {

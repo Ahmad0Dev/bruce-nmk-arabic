@@ -1,3 +1,4 @@
+#include "core/arabic.h"
 #if !defined(LITE_VERSION)
 #include "uart_terminal.h"
 
@@ -103,8 +104,8 @@ static void uart_terminal_run() {
     tft.drawString(info, BORDER_PAD_X, tft.getCursorY());
 
     // Last text row inside the border is reserved for the input line
-    const int16_t inputY = tftHeight - BORDER_PAD_X - LH;
-    const int16_t areaY = tft.getCursorY() + LH + 2;
+    const int16_t inputY = tftHeight - BORDER_PAD_X - 20;
+    const int16_t areaY = tft.getCursorY() + 20;
     const int16_t areaH = inputY - 2 - areaY;
     ScrollableTextArea area(FP, BORDER_PAD_X, areaY, tftWidth - 2 * BORDER_PAD_X, areaH, false, false);
     const int16_t inputMaxChars = (tftWidth - 2 * BORDER_PAD_X) / LW - 2;
@@ -114,11 +115,15 @@ static void uart_terminal_run() {
     bool inputDirty = true;
 
     auto drawInputLine = [&]() {
-        tft.fillRect(BORDER_PAD_X, inputY, tftWidth - 2 * BORDER_PAD_X, LH, bruceConfig.bgColor);
+        tft.fillRect(BORDER_PAD_X, inputY, tftWidth - 2 * BORDER_PAD_X, 20, bruceConfig.bgColor);
         tft.setTextSize(FP);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         String view = input;
-        if (view.length() > (size_t)inputMaxChars) view = view.substring(view.length() - inputMaxChars);
+        if (view.length() > (size_t)inputMaxChars) {
+            size_t start = view.length() - inputMaxChars;
+            while (start < view.length() && ((uint8_t)view[start] & 0xC0) == 0x80) ++start;
+            view = view.substring(start);
+        }
         tft.drawString(">" + view + "_", BORDER_PAD_X, inputY);
         inputDirty = false;
     };
@@ -174,7 +179,7 @@ static void uart_terminal_run() {
                 }
             }
             if (key.del) {
-                if (!input.isEmpty()) input.remove(input.length() - 1);
+                if (!input.isEmpty()) input.remove(arUtf8LastCluster(input.c_str()));
                 inputDirty = true;
             }
             if (key.enter) sent = true;

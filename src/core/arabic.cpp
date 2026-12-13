@@ -180,6 +180,32 @@ static bool directionControl(uint16_t c) {
 static size_t bidi(uint16_t *b, size_t n) {
     uint8_t t[AR_MAX_CP];
     for (size_t i = 0; i < n; i++) t[i] = btype(b[i]);
+    // File/URL tokens need an LTR outer order even when a component is Arabic.
+    // Reverse their Arabic letter runs first, then keep the components together.
+    // Ordinary Arabic alternatives such as "تشغيل/إيقاف" retain paragraph direction.
+    for (size_t start = 0; start < n;) {
+        if (b[start] <= ' ' || directionControl(b[start])) { ++start; continue; }
+        size_t end = start;
+        bool arabic = false, latin = false, separator = false;
+        while (end < n && b[end] > ' ' && !directionControl(b[end])) {
+            arabic = arabic || t[end] == T_R;
+            latin = latin || t[end] == T_L;
+            separator = separator || b[end] == '/' || b[end] == '\\' || b[end] == '.';
+            ++end;
+        }
+        if (arabic && separator && (latin || b[start] == '/' || b[start] == '\\')) {
+            size_t i = start;
+            while (i < end) {
+                if (t[i] != T_R) { ++i; continue; }
+                size_t j = i + 1;
+                while (j < end && t[j] == T_R) ++j;
+                reverse(b, t, i, j);
+                i = j;
+            }
+            for (size_t i = start; i < end; ++i) t[i] = T_L;
+        }
+        start = end;
+    }
     // Keep ASCII paths, extensions, URLs and identifiers intact, including their leading slash/dot.
     // Explicit LRM before a token acts as a strong L boundary; formatting controls are removed below.
     for (size_t i = 0; i < n;) {

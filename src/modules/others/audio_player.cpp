@@ -1,3 +1,4 @@
+#include "core/arabic.h"
 // Senape3000 (Really Ugly) Audio Player UI
 
 #include "audio_player.h"
@@ -310,7 +311,7 @@ void musicPlayerUI(FS *fs, const String &filepath) {
         String title = "AUDIO PLAYER (BETA)";
         int w = title.length() * 6 * ui.TEXT_SIZE_LARGE;
         tft.setCursor((tftWidth - w) / 2, (ui.HEADER_HEIGHT - (8 * ui.TEXT_SIZE_LARGE)) / 2);
-        tft.print(title);
+        drawUiString(title, 4, (ui.HEADER_HEIGHT - 18) / 2, tftWidth - 8, 1);
     };
     auto drawTrackInfo = [&]() {
         int y = ui.HEADER_HEIGHT + ui.MARGIN_Y;
@@ -332,7 +333,7 @@ void musicPlayerUI(FS *fs, const String &filepath) {
         int centerX = ui.MARGIN_X + (boxSize - textWidth) / 2 + 2; // Offset 5
         int centerY = y + 2 + (iconSize - textHeight) / 2;
         tft.setCursor(centerX, centerY);
-        tft.print(AudioFormatLabel);
+        drawUiString(AudioFormatLabel, ui.MARGIN_X + 2, y + (ui.DISPLAY_HEIGHT - 18) / 2, boxSize - 4, 1);
 
         // Scrolling Title
         int gap = 20; // Fixed gap from MP3 box
@@ -342,21 +343,31 @@ void musicPlayerUI(FS *fs, const String &filepath) {
         tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
         tft.setTextSize(ui.TEXT_SIZE_LARGE);
 
-        String displayText = player.filename;
-        if (displayText.length() > maxChars) {
-            String scrolled = displayText + "   " + displayText;
-            displayText = scrolled.substring(player.scrollOffset, player.scrollOffset + maxChars);
-
-            // Scroll every 300ms
-            if (millis() - player.lastUpdate > 300) {
-                player.scrollOffset++;
-                if (player.scrollOffset >= player.filename.length() + 3) player.scrollOffset = 0;
+        if (arIsArabic(player.filename)) {
+            // Scroll by pixels through the fully shaped line instead of slicing UTF-8.
+            const int textWidth = arTextWidth(player.filename);
+            arDrawLine(player.filename, textX, y + (ui.DISPLAY_HEIGHT - 18) / 2,
+                       tftWidth - textX - 5, 2, TFT_WHITE, bruceConfig.bgColor, 0, player.scrollOffset);
+            if (millis() - player.lastUpdate > 100) {
+                player.scrollOffset += 2;
+                if (textWidth <= tftWidth - textX - 5 || player.scrollOffset > textWidth - (tftWidth - textX - 5) + 20) player.scrollOffset = 0;
                 player.lastUpdate = millis();
             }
+        } else {
+            String displayText = player.filename;
+            if (displayText.length() > maxChars) {
+                String scrolled = displayText + "   " + displayText;
+                size_t count = arUtf8Prefix(scrolled.c_str() + player.scrollOffset, maxChars);
+                displayText = scrolled.substring(player.scrollOffset, player.scrollOffset + count);
+                if (millis() - player.lastUpdate > 300) {
+                    player.scrollOffset = arUtf8Next(scrolled.c_str(), player.scrollOffset);
+                    if (player.scrollOffset >= player.filename.length() + 3) player.scrollOffset = 0;
+                    player.lastUpdate = millis();
+                }
+            }
+            tft.setCursor(textX, y + (ui.DISPLAY_HEIGHT / 2) - 8);
+            tft.print(displayText);
         }
-
-        tft.setCursor(textX, y + (ui.DISPLAY_HEIGHT / 2) - 8);
-        tft.print(displayText);
     };
 
     auto drawTimers = [&]() {

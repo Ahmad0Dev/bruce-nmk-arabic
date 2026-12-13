@@ -147,6 +147,9 @@ void EvilPortal::beginAP() {
 }
 
 void EvilPortal::setupRoutes() {
+    // Handlers capture this portal and remain valid across listener restarts.
+    // AsyncWebServer::end() stops listening but does not remove its handlers.
+    if (_captiveHandler != nullptr) return;
     webServer.on("/generate_204", HTTP_GET, [this](AsyncWebServerRequest *request) {
         AsyncWebServerResponse *response = request->beginResponse(302);
         response->addHeader("Location", "http://" + WiFi.softAPIP().toString() + "/");
@@ -271,8 +274,6 @@ void EvilPortal::restartWiFi(bool reset) {
     webServer.end();
     dnsServer->stop();
     vTaskDelay(100 / portTICK_PERIOD_MS);
-
-    _captiveHandler = nullptr;
 
     wifiDisconnect();
     WiFi.softAP(apName, emptyString, _channel);
@@ -436,12 +437,12 @@ void EvilPortal::drawScreen() {
     padprintln("");
     if (bruceConfig.evilPortalEndpoints.showEndpoints) {
         if (bruceConfig.evilPortalEndpoints.allowGetCreds) {
-            padprintln("-> " + apIp + bruceConfig.evilPortalEndpoints.getCredsEndpoint + " -> get creds");
+            padprintln(arFormat("%s -> get creds", (apIp + bruceConfig.evilPortalEndpoints.getCredsEndpoint).c_str()));
         } else {
             padprintln("-> cred access disabled");
         }
         if (bruceConfig.evilPortalEndpoints.allowSetSsid) {
-            padprintln("-> " + apIp + bruceConfig.evilPortalEndpoints.setSsidEndpoint + " -> set ssid");
+            padprintln(arFormat("%s -> set ssid", (apIp + bruceConfig.evilPortalEndpoints.setSsidEndpoint).c_str()));
         } else {
             padprintln("-> SSID change disabled");
         }
@@ -465,7 +466,7 @@ void EvilPortal::drawScreen() {
         case HIDE_PASSWORD: passMode = "*hidden*"; break;
         case SAVE_LENGTH: passMode = "Length only"; break;
     }
-    padprintln("Pwd mode: " + passMode);
+    padprintln(arFormat("Pwd mode: %s", arTr(passMode).c_str()));
     printLastCapturedCredential();
     printDeauthStatus();
 }
@@ -743,7 +744,7 @@ void EvilPortal::credsController(AsyncWebServerRequest *request) {
 String EvilPortal::getHtmlTemplate(const String &body) {
     return String(
         "<!DOCTYPE html>"
-        "<html>"
+        "<html lang='" + String(arUI() ? "ar" : "en") + "' dir='" + String(arUI() ? "rtl" : "ltr") + "'>"
         "<head>"
         "  <title>" +
         apName +
@@ -793,25 +794,25 @@ String EvilPortal::getHtmlTemplate(const String &body) {
 String EvilPortal::creds_GET() {
     return getHtmlTemplate(
         "<ol>" + capturedCredentialsHtml +
-        "</ol><br><center><p><a style=\"color:blue\" href=/>Back to Index</a></p><p><a "
+        "</ol><br><center><p><a style=\"color:blue\" href=/>" + arTr("Back to Index") + "</a></p><p><a "
         "style=\"color:blue\" "
-        "href=/clear>Clear passwords</a></p></center>"
+        "href=/clear>" + arTr("Clear passwords") + "</a></p></center>"
     );
 }
 
 String EvilPortal::ssid_GET() {
     return getHtmlTemplate(
-        "<p>Set a new SSID for Evil Portal:</p><form action='" +
+        "<p>" + arTr("Set a new SSID for Evil Portal:") + "</p><form action='" +
         bruceConfig.evilPortalEndpoints.setSsidEndpoint +
         "' id='login-form'><input name='ssid' "
         "class='input-field' type='text' placeholder='" +
-        apName + "' required><button id=submitbtn class=submit-btn type=submit>Apply</button></div></form>"
+        apName + "' required><button id=submitbtn class=submit-btn type=submit>" + arTr("Apply") + "</button></div></form>"
     );
 }
 
 String EvilPortal::ssid_POST() {
     return getHtmlTemplate(
-        "Evil Portal shutting down and restarting with SSID <b>" + apName + "</b>. Please reconnect."
+        arFormat("Evil Portal restarting with SSID %s. Please reconnect.", ("<b dir=\"auto\">" + apName + "</b>").c_str())
     );
 }
 

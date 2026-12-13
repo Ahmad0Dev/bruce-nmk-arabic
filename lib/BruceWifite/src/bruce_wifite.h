@@ -17,7 +17,8 @@ typedef enum {
 typedef enum { WifiteLog, WifiteTarget, WifiteResult } WifiteEventType;
 typedef struct {
   WifiteEventType type;
-  char text[128];
+  char text[128]; // Original text retained for saved logs
+  char ui_text[256]; // Localized presentation, never used by the protocol
   WfTarget target;
 } WifiteEvent;
 typedef struct WifiteJob WifiteJob;

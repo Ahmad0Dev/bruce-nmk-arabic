@@ -138,64 +138,64 @@ void updateTimeStr(struct tm timeInfo) {
 void showDeviceInfo() {
     ScrollableTextArea area = ScrollableTextArea("DEVICE INFO");
 
-    area.addLine("Bruce Version: " + String(BRUCE_VERSION));
-    area.addLine("EEPROM size: " + String(EEPROMSIZE));
-    area.addLine("");
-    area.addLine("[MEMORY]");
-    area.addLine("Total heap: " + formatBytes(ESP.getHeapSize()));
-    area.addLine("Free heap: " + formatBytes(ESP.getFreeHeap()));
+    area.addUiLine("Bruce Version: " + String(BRUCE_VERSION));
+    area.addUiLine("EEPROM size: " + String(EEPROMSIZE));
+    area.addUiLine("");
+    area.addUiLine("[MEMORY]");
+    area.addUiLine("Total heap: " + formatBytes(ESP.getHeapSize()));
+    area.addUiLine("Free heap: " + formatBytes(ESP.getFreeHeap()));
     if (psramFound()) {
-        area.addLine("Total PSRAM: " + formatBytes(ESP.getPsramSize()));
-        area.addLine("Free PSRAM: " + formatBytes(ESP.getFreePsram()));
+        area.addUiLine("Total PSRAM: " + formatBytes(ESP.getPsramSize()));
+        area.addUiLine("Free PSRAM: " + formatBytes(ESP.getFreePsram()));
     }
-    area.addLine("");
-    area.addLine("[NETWORK]");
-    area.addLine("MAC addr: " + String(WiFi.macAddress()));
+    area.addUiLine("");
+    area.addUiLine("[NETWORK]");
+    area.addUiLine("MAC addr: " + String(WiFi.macAddress()));
     String localIP = WiFi.localIP().toString();
     String softAPIP = WiFi.softAPIP().toString();
     String ipStatus = (WiFi.isConnected()) ? (localIP != "0.0.0.0"    ? localIP
                                               : softAPIP != "0.0.0.0" ? softAPIP
                                                                       : "No valid IP")
                                            : "Not connected";
-    area.addLine("IP address: " + ipStatus);
-    area.addLine("");
-    area.addLine("[STORAGE]");
-    area.addLine("LittleFS total: " + formatBytes(LittleFS.totalBytes()));
-    area.addLine("LittleFS used: " + formatBytes(LittleFS.usedBytes()));
-    area.addLine("LittleFS free: " + formatBytes(LittleFS.totalBytes() - LittleFS.usedBytes()));
-    area.addLine("");
-    area.addLine("SD Card total: " + formatBytes(SD.totalBytes()));
-    area.addLine("SD Card used: " + formatBytes(SD.usedBytes()));
-    area.addLine("SD Card free: " + formatBytes(SD.totalBytes() - SD.usedBytes()));
-    area.addLine("");
+    area.addUiLine("IP address: " + ipStatus);
+    area.addUiLine("");
+    area.addUiLine("[STORAGE]");
+    area.addUiLine("LittleFS total: " + formatBytes(LittleFS.totalBytes()));
+    area.addUiLine("LittleFS used: " + formatBytes(LittleFS.usedBytes()));
+    area.addUiLine("LittleFS free: " + formatBytes(LittleFS.totalBytes() - LittleFS.usedBytes()));
+    area.addUiLine("");
+    area.addUiLine("SD Card total: " + formatBytes(SD.totalBytes()));
+    area.addUiLine("SD Card used: " + formatBytes(SD.usedBytes()));
+    area.addUiLine("SD Card free: " + formatBytes(SD.totalBytes() - SD.usedBytes()));
+    area.addUiLine("");
 
 #ifndef USE_DUMMY_TFT
-    area.addLine("[SCREEN]");
-    area.addLine("Rotation: " + String(bruceConfigPins.rotation));
-    area.addLine("Width: " + String(tftWidth) + "px");
-    area.addLine("Height: " + String(tftHeight) + "px");
-    area.addLine("Brightness: " + String(bruceConfig.bright) + "%");
-    area.addLine("");
+    area.addUiLine("[SCREEN]");
+    area.addUiLine("Rotation: " + String(bruceConfigPins.rotation));
+    area.addUiLine("Width: " + String(tftWidth) + "px");
+    area.addUiLine("Height: " + String(tftHeight) + "px");
+    area.addUiLine("Brightness: " + String(bruceConfig.bright) + "%");
+    area.addUiLine("");
 #endif
 
-    area.addLine("[GPIO]");
-    area.addLine("GROVE_SDA: " + String(bruceConfigPins.i2c_bus.sda));
-    area.addLine("GROVE_SCL: " + String(bruceConfigPins.i2c_bus.scl));
-    area.addLine("SYS_I2C_SDA: " + String(bruceConfigPins.sys_i2c.sda));
-    area.addLine("SYS_I2C_SCL: " + String(bruceConfigPins.sys_i2c.scl));
-    area.addLine("SERIAL TX: " + String(bruceConfigPins.uart_bus.tx));
-    area.addLine("SERIAL RX: " + String(bruceConfigPins.uart_bus.rx));
-    area.addLine("IR TX: " + String(bruceConfigPins.irTx));
-    area.addLine("IR RX: " + String(bruceConfigPins.irRx));
-    area.addLine("");
+    area.addUiLine("[GPIO]");
+    area.addUiLine("GROVE_SDA: " + String(bruceConfigPins.i2c_bus.sda));
+    area.addUiLine("GROVE_SCL: " + String(bruceConfigPins.i2c_bus.scl));
+    area.addUiLine("SYS_I2C_SDA: " + String(bruceConfigPins.sys_i2c.sda));
+    area.addUiLine("SYS_I2C_SCL: " + String(bruceConfigPins.sys_i2c.scl));
+    area.addUiLine("SERIAL TX: " + String(bruceConfigPins.uart_bus.tx));
+    area.addUiLine("SERIAL RX: " + String(bruceConfigPins.uart_bus.rx));
+    area.addUiLine("IR TX: " + String(bruceConfigPins.irTx));
+    area.addUiLine("IR RX: " + String(bruceConfigPins.irRx));
+    area.addUiLine("");
 
     auto addSpiBusLine = [&](const char *label, const BruceConfigPins::SPIPins &bus) {
-        area.addLine(
+        area.addUiLine(
             String(label) + ": " + String(bus.miso) + ", " + String(bus.mosi) + ", " + String(bus.sck) +
             ", " + String(bus.cs) + ", " + String(bus.io0) + ", " + String(bus.io2)
         );
     };
-    area.addLine("SPI buses: MI, MO, SCK, CS, IO0, IO2");
+    area.addUiLine("SPI buses: MI, MO, SCK, CS, IO0, IO2");
     addSpiBusLine("Default", bruceConfigPins.outer_bus);
     addSpiBusLine("CC1101", bruceConfigPins.CC1101_bus);
     addSpiBusLine("nRF24", bruceConfigPins.NRF24_bus);
@@ -206,32 +206,31 @@ void showDeviceInfo() {
     addSpiBusLine("W5500", bruceConfigPins.W5500_bus);
     addSpiBusLine("LoRa", bruceConfigPins.LoRa_bus);
 #endif
-    area.addLine("");
+    area.addUiLine("");
 
-    area.addLine("[BAT]");
-    area.addLine("Charge: " + String(getBattery()) + "%");
+    area.addUiLine("[BAT]");
+    area.addUiLine("Charge: " + String(getBattery()) + "%");
     DeviceGaugeInfo gi;
     if (hal_gauge_get_info(gi)) {
 #ifdef BQ27220_I2C_ADDRESS
-        area.addLine("BQ27220 ADDR: " + String(BQ27220_I2C_ADDRESS));
+        area.addUiLine("BQ27220 ADDR: " + String(BQ27220_I2C_ADDRESS));
 #endif
-        area.addLine("Curr Capacity: " + String(gi.remain_cap_mah) + "mAh");
-        area.addLine("Full Capacity: " + String(gi.full_cap_mah) + "mAh");
-        area.addLine("Design Capacity: " + String(gi.design_cap_mah) + "mAh");
-        area.addLine("Charging: " + String(gi.charging));
-        area.addLine("Charging Voltage: " + String(((double)gi.charging_mv / 1000.0)) + "V");
-        area.addLine("Charging Current: " + String(gi.charging_ma) + "mA");
-        area.addLine(
-            "Time to Empty: " + String((gi.time_to_empty_min / 1440)) + " days " +
-            String(((gi.time_to_empty_min % 1440) / 60)) + " hrs " +
-            String(((gi.time_to_empty_min % 1440) % 60)) + " mins"
+        area.addUiLine("Curr Capacity: " + String(gi.remain_cap_mah) + "mAh");
+        area.addUiLine("Full Capacity: " + String(gi.full_cap_mah) + "mAh");
+        area.addUiLine("Design Capacity: " + String(gi.design_cap_mah) + "mAh");
+        area.addUiLine("Charging: " + String(gi.charging));
+        area.addUiLine("Charging Voltage: " + String(((double)gi.charging_mv / 1000.0)) + "V");
+        area.addUiLine("Charging Current: " + String(gi.charging_ma) + "mA");
+        area.addUiLine(
+            arFormat("Time to Empty: %d days %d hrs %d mins", (int)(gi.time_to_empty_min / 1440),
+                     (int)((gi.time_to_empty_min % 1440) / 60), (int)(gi.time_to_empty_min % 60))
         );
-        area.addLine("Avg Power Use: " + String(gi.avg_power_mw) + "mW");
-        area.addLine("Voltage: " + String(((double)gi.volt_mv / 1000.0)) + "V");
-        area.addLine("Raw Voltage: " + String(gi.volt_raw_mv) + "mV");
-        area.addLine("Curr Current: " + String(gi.curr_instant_ma) + "mA");
-        area.addLine("Avg Current: " + String(gi.curr_average_ma) + "mA");
-        area.addLine("Raw Current: " + String(gi.curr_raw_ma) + "mA");
+        area.addUiLine("Avg Power Use: " + String(gi.avg_power_mw) + "mW");
+        area.addUiLine("Voltage: " + String(((double)gi.volt_mv / 1000.0)) + "V");
+        area.addUiLine("Raw Voltage: " + String(gi.volt_raw_mv) + "mV");
+        area.addUiLine("Curr Current: " + String(gi.curr_instant_ma) + "mA");
+        area.addUiLine("Avg Current: " + String(gi.curr_average_ma) + "mA");
+        area.addUiLine("Raw Current: " + String(gi.curr_raw_ma) + "mA");
     }
 
     area.show();

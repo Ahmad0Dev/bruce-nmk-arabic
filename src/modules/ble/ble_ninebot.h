@@ -16,6 +16,7 @@ public:
     void loop();
 
 private:
+    bool ownsBleHost = false;
     void clientDisconnect(void);
     void redrawMainBorder(void);
 };

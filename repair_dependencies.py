@@ -109,10 +109,15 @@ class NmkPN532BleScanCallbacks : public NimBLEScanCallbacks
 ))
 
 # Validate every preimage before changing any of the callback source files.
+import sys
+if str(root) not in sys.path:
+    sys.path.insert(0, str(root))
+from repair_rfid_lifecycle import canonical_callback_source, apply_rfid_lifecycle
 callback_updates = []
 for library, filename, callback, old_class, new_class, sites in callback_patches:
     path = libdeps / library / 'src' / filename
     source = path.read_text(encoding='utf-8')
+    checked_source = canonical_callback_source(source, callback)
     expected_names = 1 + len(sites)
     if (source.count(old_class) == 1 and source.count('scanCallbacks') == expected_names
             and callback not in source and all(source.count(old) == 1 for old, _ in sites)):
@@ -120,9 +125,9 @@ for library, filename, callback, old_class, new_class, sites in callback_patches
         for old, new in sites:
             patched = patched.replace(old, new)
         callback_updates.append((path, patched))
-    elif (source.count(new_class) == 1 and 'scanCallbacks' not in source
-          and source.count(callback) == expected_names
-          and all(source.count(new) == 1 for _, new in sites)):
+    elif (checked_source.count(new_class) == 1 and 'scanCallbacks' not in checked_source
+          and checked_source.count(callback) == expected_names
+          and all(checked_source.count(new) == 1 for _, new in sites)):
         continue
     else:
         raise RuntimeError('%s callback source differs; review callback patch before building' % library)
@@ -275,3 +280,5 @@ if nimnew not in nimtext:
         raise RuntimeError('NimBLE allocator configuration changed; review before building')
     nimconfig.write_text(nimtext.replace(nimold, nimnew), encoding='utf-8')
 print('[NMK] NimBLE explicit host allocator precedence verified')
+
+apply_rfid_lifecycle(libdeps)

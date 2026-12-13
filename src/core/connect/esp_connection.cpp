@@ -8,15 +8,53 @@
 
 // Initialize the static instance pointer
 EspConnection *EspConnection::instance = nullptr;
+EspConnection *EspConnection::sessionOwner = nullptr;
+portMUX_TYPE EspConnection::callbackMux = portMUX_INITIALIZER_UNLOCKED;
+unsigned int EspConnection::activeCallbacks = 0;
 std::vector<Option> peerOptions;
 
-EspConnection::EspConnection() { setInstance(this); }
+EspConnection::EspConnection() {}
 
-EspConnection::~EspConnection() {
-    esp_now_unregister_send_cb();
-    esp_now_unregister_recv_cb();
+EspConnection::~EspConnection() { endEspnow(); }
 
-    esp_now_deinit();
+void EspConnection::endEspnow() {
+    portENTER_CRITICAL(&callbackMux);
+    if (sessionOwner != this) {
+        portEXIT_CRITICAL(&callbackMux);
+        return;
+    }
+    // Stop dispatch before unregistering. A queued SDK callback can still arrive.
+    instance = nullptr;
+    ready = false;
+    portEXIT_CRITICAL(&callbackMux);
+
+    if (sendCallbackRegistered) esp_now_unregister_send_cb();
+    if (recvCallbackRegistered) esp_now_unregister_recv_cb();
+    sendCallbackRegistered = recvCallbackRegistered = false;
+
+    // A callback may already hold this object. Do not free its vectors or change
+    // the radio beneath it. Keep sessionOwner reserved until teardown completes.
+    for (;;) {
+        portENTER_CRITICAL(&callbackMux);
+        const bool drained = activeCallbacks == 0;
+        portEXIT_CRITICAL(&callbackMux);
+        if (drained) break;
+        vTaskDelay(1);
+    }
+    if (espnowInitialized) {
+        const esp_err_t result = esp_now_deinit();
+        if (result != ESP_OK) Serial.printf("ESPNOW teardown failed: %s\n", esp_err_to_name(result));
+        espnowInitialized = false;
+    }
+    std::vector<Option>().swap(peerOptions);
+    std::vector<Message>().swap(recvQueue);
+    if (restoreWifiMode) {
+        if (!WiFi.mode(previousWifiMode)) Serial.println("ESPNOW: failed to restore WiFi mode");
+        restoreWifiMode = false;
+    }
+    portENTER_CRITICAL(&callbackMux);
+    sessionOwner = nullptr;
+    portEXIT_CRITICAL(&callbackMux);
 }
 
 bool EspConnection::beginSend() {
@@ -24,15 +62,21 @@ bool EspConnection::beginSend() {
 
     if (!beginEspnow()) return false;
 
+    peerSelected = false;
     sendPing();
 
     loopOptions(peerOptions);
-
-    peerOptions.clear();
+    if (!peerSelected) {
+        sendStatus = ABORTED;
+        endEspnow();
+        return false;
+    }
+    // Retain the bounded discovery list until callbacks are drained at teardown.
 
     if (!setupPeer(dstAddress)) {
         displayError("Failed to add peer");
         delay(1000);
+        endEspnow();
         return false;
     }
 
@@ -40,22 +84,61 @@ bool EspConnection::beginSend() {
 }
 
 bool EspConnection::beginEspnow() {
-    WiFi.mode(WIFI_STA);
+    portENTER_CRITICAL(&callbackMux);
+    if (sessionOwner) {
+        const bool alreadyReady = sessionOwner == this && ready;
+        portEXIT_CRITICAL(&callbackMux);
+        return alreadyReady;
+    }
+    sessionOwner = this;
+    portEXIT_CRITICAL(&callbackMux);
+
+    // The ESP-NOW SDK is global, too. Do not replace a session from another user.
+    esp_now_peer_num_t peerCount{};
+    if (esp_now_get_peer_num(&peerCount) != ESP_ERR_ESPNOW_NOT_INIT) {
+        endEspnow();
+        return false;
+    }
+    previousWifiMode = WiFi.getMode();
+    const wifi_mode_t requiredMode = static_cast<wifi_mode_t>(previousWifiMode | WIFI_MODE_STA);
+    restoreWifiMode = requiredMode != previousWifiMode;
+    if (restoreWifiMode && !WiFi.mode(requiredMode)) {
+        endEspnow();
+        displayError("Error initializing share");
+        return false;
+    }
 
     if (esp_now_init() != ESP_OK) {
+        endEspnow();
         displayError("Error initializing share");
         delay(1000);
         return false;
     }
+    espnowInitialized = true;
 
     if (!setupPeer(broadcastAddress)) {
+        endEspnow();
         displayError("Failed to add peer");
         delay(1000);
         return false;
     }
 
-    esp_now_register_send_cb(onDataSentStatic);
-    esp_now_register_recv_cb(onDataRecvStatic);
+    if (esp_now_register_send_cb(onDataSentStatic) != ESP_OK) {
+        endEspnow();
+        displayError("Error initializing share");
+        return false;
+    }
+    sendCallbackRegistered = true;
+    if (esp_now_register_recv_cb(onDataRecvStatic) != ESP_OK) {
+        endEspnow();
+        displayError("Error initializing share");
+        return false;
+    }
+    recvCallbackRegistered = true;
+    portENTER_CRITICAL(&callbackMux);
+    instance = this;
+    ready = true;
+    portEXIT_CRITICAL(&callbackMux);
 
     return true;
 }
@@ -107,7 +190,7 @@ EspConnection::Message EspConnection::createPongMessage() {
 
 void EspConnection::sendPing() {
     peerOptions = {
-        {"Broadcast", [this]() { setDstAddress(broadcastAddress); }},
+        {"Broadcast", [this]() { peerSelected = true; setDstAddress(broadcastAddress); }},
     };
 
     Message message = createPingMessage();
@@ -195,7 +278,10 @@ void EspConnection::appendPeerToList(const uint8_t *mac) {
 
     uint8_t peerMac[6];
     memcpy(peerMac, mac, 6);
-    peerOptions.push_back({macLabel.c_str(), [this, peerMac]() { setDstAddress(peerMac); }});
+    peerOptions.push_back({macLabel.c_str(), [this, peerMac]() {
+                               peerSelected = true;
+                               setDstAddress(peerMac);
+                           }});
 }
 
 void EspConnection::onDataSent(const uint8_t *mac_addr, esp_now_send_status_t status) {
@@ -239,12 +325,38 @@ void EspConnection::onDataRecv(const uint8_t *mac, const uint8_t *incomingData, 
     recvQueue.push_back(recvMessage);
 }
 
+EspConnection *EspConnection::acquireCallback() {
+    portENTER_CRITICAL(&callbackMux);
+    EspConnection *conn = instance;
+    if (conn) ++activeCallbacks;
+    portEXIT_CRITICAL(&callbackMux);
+    return conn;
+}
+
+void EspConnection::releaseCallback() {
+    portENTER_CRITICAL(&callbackMux);
+    --activeCallbacks;
+    portEXIT_CRITICAL(&callbackMux);
+}
+
 void EspConnection::onDataSentStatic(const wifi_tx_info_t *info, esp_now_send_status_t status) {
-    if (instance) instance->onDataSent(info->src_addr, status);
+    if (!info) return;
+    EspConnection *conn = acquireCallback();
+    if (!conn) return;
+    struct CallbackRelease {
+        ~CallbackRelease() { EspConnection::releaseCallback(); }
+    } release;
+    conn->onDataSent(info->src_addr, status);
 }
 
 void EspConnection::onDataRecvStatic(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len) {
-    if (instance) instance->onDataRecv(info->src_addr, incomingData, len);
+    if (!info) return;
+    EspConnection *conn = acquireCallback();
+    if (!conn) return;
+    struct CallbackRelease {
+        ~CallbackRelease() { EspConnection::releaseCallback(); }
+    } release;
+    conn->onDataRecv(info->src_addr, incomingData, len);
 }
 #elif !defined(LITE_VERSION)
 // ESP32-P4 has no ESP-NOW: its Wi-Fi is provided by the ESP-Hosted co-processor,
@@ -254,6 +366,6 @@ void EspConnection::onDataRecvStatic(const esp_now_recv_info_t *info, const uint
 
 EspConnection *EspConnection::instance = nullptr;
 
-EspConnection::EspConnection() { setInstance(this); }
+EspConnection::EspConnection() {}
 EspConnection::~EspConnection() {}
 #endif

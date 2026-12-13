@@ -980,6 +980,8 @@ SSH_EXIT:
     }
 
     ssh_password = "";
+    // FreeRTOS deletes the task without unwinding C++ automatic objects.
+    buffer.reset();
     setClientTaskHandle(nullptr);
     vTaskDelete(nullptr);
 }
@@ -1078,6 +1080,8 @@ TELNET_EXIT:
         telnetSock = -1;
     }
 
+    // FreeRTOS deletes the task without unwinding C++ automatic objects.
+    buffer.reset();
     setClientTaskHandle(nullptr);
     vTaskDelete(nullptr);
 }
@@ -1187,7 +1191,7 @@ void runSessionUiLoop(const String &title) {
         }
 #else
         if (check(SelPress)) {
-            String message = keyboard("", 76, title + " Command:");
+            String message = keyboard("", 76, arFormat("%s Command:", title.c_str()));
 
             if (message == "cls" || message == "clear") {
                 appendSessionCommandToLog(message);

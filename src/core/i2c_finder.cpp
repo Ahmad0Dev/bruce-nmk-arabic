@@ -22,7 +22,7 @@ void printBusScan(I2CBusId id, const String &label) {
     if (!lease) {
         // Configured but couldn't be opened: a line held low, or the SoC's only controller
         // belongs to sys_i2c.
-        tft.print("unavailable");
+        uiPrint("unavailable");
         padprintln("");
         return;
     }
@@ -33,7 +33,7 @@ void printBusScan(I2CBusId id, const String &label) {
         first = false;
         tft.printf("0x%X", addr);
     }
-    if (first) tft.print("none");
+    if (first) uiPrint("none");
     padprintln("");
 }
 } // namespace

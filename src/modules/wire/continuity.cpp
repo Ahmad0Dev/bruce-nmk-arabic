@@ -88,8 +88,8 @@ static void cont_live_screen(bool toGnd) {
 
     drawMainBorderWithTitle(toGnd ? "Continuity: GND" : "Continuity: Pin-Pin");
     padprintln("");
-    if (toGnd) padprintln("Probe: GPIO " + String(pinA) + " vs GND");
-    else padprintln("Probes: GPIO " + String(pinA) + " <-> GPIO " + String(pinB));
+    if (toGnd) padprintln(arFormat("Probe: GPIO %d vs GND", pinA));
+    else padprintln(arFormat("Probes: GPIO %d <-> GPIO %d", pinA, pinB));
     padprintln("");
     tft.setTextSize(4);
 
@@ -132,21 +132,22 @@ static void cont_live_screen(bool toGnd) {
             tft.setTextDatum(MC_DATUM);
             uint16_t color = state == CONT_SHORT ? TFT_GREEN : (state == CONT_HELD ? TFT_YELLOW : TFT_RED);
             tft.setTextColor(color, bruceConfig.bgColor);
-            tft.drawString(state == CONT_SHORT ? "SHORT" : (state == CONT_HELD ? "HELD" : "OPEN"),
-                           tftWidth / 2, tftHeight / 2 + 12);
+            tft.fillRect(4, tftHeight / 2, tftWidth - 8, 32, bruceConfig.bgColor);
+            drawUiString(state == CONT_SHORT ? "SHORT" : (state == CONT_HELD ? "HELD" : "OPEN"),
+                         4, tftHeight / 2 + 4, tftWidth - 8, 1);
             tft.setTextSize(FP);
             tft.setTextDatum(BC_DATUM);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
             String status;
             if (state == CONT_SHORT) {
-                status = "contact #" + String(contacts) + "  " + String(shortMs / 1000) + "." +
-                         String((shortMs % 1000) / 100) + "s";
+                status = arFormat("Contact %lu: %.1f s", (unsigned long)contacts, shortMs / 1000.0);
             } else if (state == CONT_HELD) {
                 status = "pin driven by another device";
             } else {
                 status = "waiting...";
             }
-            tft.drawString(status, tftWidth / 2, tftHeight - 30);
+            tft.fillRect(4, tftHeight - 32, tftWidth - 8, 20, bruceConfig.bgColor);
+            drawUiString(status, 4, tftHeight - 32, tftWidth - 8, 1);
             tft.setTextDatum(TL_DATUM);
         }
 

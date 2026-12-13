@@ -3,6 +3,8 @@
 #define __ESP_CONNECTION_H__
 #if !defined(LITE_VERSION)
 #include <esp_now.h>
+#include <esp_wifi_types.h>
+#include <freertos/FreeRTOS.h>
 #include <globals.h>
 #include <vector>
 
@@ -43,8 +45,8 @@ public:
 
     EspConnection();
     ~EspConnection();
-
-    static void setInstance(EspConnection *conn) { instance = conn; }
+    EspConnection(const EspConnection &) = delete;
+    EspConnection &operator=(const EspConnection &) = delete;
 
     static void onDataSentStatic(const wifi_tx_info_t *info, esp_now_send_status_t status);
     static void onDataRecvStatic(const esp_now_recv_info_t *info, const uint8_t *incomingData, int len);
@@ -87,6 +89,19 @@ protected:
 
 private:
     static EspConnection *instance;
+    static EspConnection *sessionOwner;
+    static portMUX_TYPE callbackMux;
+    static unsigned int activeCallbacks;
+    static EspConnection *acquireCallback();
+    static void releaseCallback();
+    void endEspnow();
+    wifi_mode_t previousWifiMode = WIFI_MODE_NULL;
+    bool restoreWifiMode = false;
+    bool espnowInitialized = false;
+    bool sendCallbackRegistered = false;
+    bool recvCallbackRegistered = false;
+    bool ready = false;
+    bool peerSelected = false;
 };
 
 #endif

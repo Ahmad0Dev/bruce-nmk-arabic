@@ -330,14 +330,14 @@ void checkReboot() {
     const char *RESTART_TEXT = "RESTART IN 5/5";
 
     // Calculate banner dimensions once
-    const int maxTextWidth = tft.textWidth(SLEEP_TEXT, 1);
+    const int maxTextWidth = tftWidth - 20;
     const int bannerX = tftWidth / 2 - maxTextWidth / 2 - 5;
     const int bannerY = 12;
     const int bannerWidth = maxTextWidth + 10;
-    const int bannerHeight = tft.fontHeight(1);
+    const int bannerHeight = max(AR_LINE_H, (int)tft.fontHeight(1));
 
     // Helper function to clear banner area
-    auto clearBanner = [&]() { tft.fillRect(bannerX, 7, bannerWidth, 18, bruceConfig.bgColor); };
+    auto clearBanner = [&]() { tft.fillRect(bannerX, 7, bannerWidth, bannerHeight + 6, bruceConfig.bgColor); };
 
     // Helper function to clear text line only
     auto clearTextLine = [&]() {
@@ -400,7 +400,7 @@ void checkReboot() {
                     // Execute restart
                     tft.fillScreen(bruceConfig.bgColor);
                     tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
-                    tft.drawCentreString("RESTARTING...", tftWidth / 2, tftHeight / 2, 2);
+                    drawUiString("RESTARTING...", 5, tftHeight / 2, tftWidth - 10, 1);
                     delay(1000);
                     ESP.restart();
                 }
@@ -408,12 +408,7 @@ void checkReboot() {
                 // Display countdown
                 tft.setTextColor(bruceConfig.secColor, bruceConfig.bgColor);
                 clearTextLine();
-                tft.drawCentreString(
-                    "RESTART IN " + String(countDown) + "/" + String(RESTART_TIMEOUT),
-                    tftWidth / 2,
-                    bannerY,
-                    1
-                );
+                drawUiString(arFormat("RESTART IN %d/%d", countDown, RESTART_TIMEOUT), bannerX, bannerY, bannerWidth, 1);
 
             } else {
                 // DEEP SLEEP MODE: Normal text, 3 seconds
@@ -434,12 +429,7 @@ void checkReboot() {
                 // Display countdown
                 tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
                 clearTextLine();
-                tft.drawCentreString(
-                    "DEEP SLEEP IN " + String(countDown) + "/" + String(SLEEP_TIMEOUT),
-                    tftWidth / 2,
-                    bannerY,
-                    1
-                );
+                drawUiString(arFormat("DEEP SLEEP IN %d/%d", countDown, SLEEP_TIMEOUT), bannerX, bannerY, bannerWidth, 1);
             }
         }
 

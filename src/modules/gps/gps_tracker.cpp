@@ -123,27 +123,29 @@ void GPSTracker::set_position() {
 
 void GPSTracker::display_banner() {
     drawMainBorderWithTitle("GPS Tracker");
-    padprintln("");
-
+    tft.setTextSize(FP);
+    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     if (gpsCoordCount > 0) {
-        padprintln("File: " + filename.substring(0, filename.length() - 4), 2);
-        padprintln("GPS Coordinates: " + String(gpsCoordCount), 2);
-        padprintf(2, "Distance: %.2fkm\n", distance / 1000);
+        drawUiString(arFormat("File: %s", filename.substring(0, filename.length() - 4).c_str()),
+                     BORDER_PAD_X, 36, tftWidth - 2 * BORDER_PAD_X, 2);
+        drawUiString(arFormat("Points: %d | Distance: %.2f km", gpsCoordCount, distance / 1000),
+                     BORDER_PAD_X, 56, tftWidth - 2 * BORDER_PAD_X, 2);
     }
-
-    padprintln("");
+    tft.setCursor(BORDER_PAD_X, 76);
 }
 
 void GPSTracker::dump_gps_data() {
     if (!date_time_updated && (!gps.date.isUpdated() || !gps.time.isUpdated())) {
-        padprintln("Waiting for valid GPS data");
+        drawUiString("Waiting for valid GPS data", BORDER_PAD_X, 98, tftWidth - 2 * BORDER_PAD_X, 2);
         return;
     }
     date_time_updated = true;
-    padprintf(2, "Date: %02d-%02d-%02d\n", gps.date.year(), gps.date.month(), gps.date.day());
-    padprintf(2, "Time: %02d:%02d:%02d\n", gps.time.hour(), gps.time.minute(), gps.time.second());
-    padprintf(2, "Sat:  %d\n", gps.satellites.value());
-    padprintf(2, "HDOP: %.2f\n", gps.hdop.hdop());
+    drawUiString(arFormat("Date: %02d-%02d-%02d", gps.date.year(), gps.date.month(), gps.date.day()),
+                 BORDER_PAD_X, 98, tftWidth - 2 * BORDER_PAD_X, 2);
+    drawUiString(arFormat("Time: %02d:%02d:%02d", gps.time.hour(), gps.time.minute(), gps.time.second()),
+                 BORDER_PAD_X, 118, tftWidth - 2 * BORDER_PAD_X, 2);
+    drawUiString(arFormat("Sat: %lu | HDOP: %.2f", (unsigned long)gps.satellites.value(), gps.hdop.hdop()),
+                 BORDER_PAD_X, 138, tftWidth - 2 * BORDER_PAD_X, 2);
 }
 
 void GPSTracker::create_filename() {
@@ -257,7 +259,8 @@ void GPSTracker::add_coord() {
 
     file.close();
 
-    padprintf(2, "Coord: %.6f, %.6f\n", gps.location.lat(), gps.location.lng());
+    drawUiString(arFormat("Latitude: %.6f", gps.location.lat()), BORDER_PAD_X, 98, tftWidth - 2 * BORDER_PAD_X, 2);
+    drawUiString(arFormat("Longitude: %.6f", gps.location.lng()), BORDER_PAD_X, 118, tftWidth - 2 * BORDER_PAD_X, 2);
 }
 
 void GPSTracker::releasePins() {

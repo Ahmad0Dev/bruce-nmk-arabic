@@ -42,7 +42,7 @@ void listenTcpPort() {
         if (client) {
             Serial.println("Client connected");
             tft.setCursor(10, tft.getCursorY());
-            tft.println("Client connected");
+            uiPrintln("Client connected");
 
             while (client.connected()) {
                 if (check(EscPress)) {

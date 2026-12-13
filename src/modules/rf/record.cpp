@@ -1,4 +1,5 @@
 #include "record.h"
+#include "rf_module_scope.h"
 #include "protocols/rf_config.h"
 #include "protocols/rf_decoder.h"
 #include "rf_utils.h"
@@ -19,8 +20,10 @@ void sinewave_animation() {
 
     tft.drawPixel(0, 0, 0);
 
-    int centerY = (tftHeight / 2) + 20;
-    int amplitude = (tftHeight / 2) - 40;
+    const int plotTop = BORDER_PAD_Y + 3 * AR_LINE_H + 6;
+    const int plotBottom = tftHeight - BORDER_PAD_Y - 5;
+    int centerY = (plotTop + plotBottom) / 2;
+    int amplitude = max(1, (plotBottom - plotTop) / 2 - 5);
     int sinewaveWidth = 5;
 
     for (int x = 20; x < tftWidth - 20; x++) {
@@ -37,41 +40,44 @@ void sinewave_animation() {
 }
 
 void rf_raw_record_draw(RawRecordingStatus status) {
-    tft.setCursor(2 * BORDER_PAD_X, BORDER_PAD_Y + LH * FP + 2);
+    const int textX = 2 * BORDER_PAD_X;
+    const int textY = BORDER_PAD_Y + AR_LINE_H + 2;
+    const int textW = tftWidth - 2 * textX;
+    tft.setCursor(textX, textY);
     tft.setTextSize(FP);
     if (status.frequency <= 0) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.print("Looking for frequency...");
+        drawUiString("Looking for frequency...", textX, textY, textW);
         tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
-        tft.println("   Press [ESC] to exit  ");
+        drawUiString("Press [ESC] to exit", textX, textY + AR_LINE_H, textW);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         // The frequency scan function calls the animation
     } else if (!status.recordingStarted) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        drawUiString("Waiting for signal...", tft.getCursorX(), tft.getCursorY(), tftWidth - tft.getCursorX() - 5);
+        drawUiString("Waiting for signal...", textX, textY, textW);
         sinewave_animation();
     } else if (status.recordingFinished) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.print("Recording finished.");
+        drawUiString("Recording finished.", textX, textY, textW);
         tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
-        tft.println("   Press [OK] to save   ");
+        drawUiString("Press [OK] to save", textX, textY + AR_LINE_H, textW);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     } else if (status.latestRssi < 0) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-        tft.print("Recording: ");
-        tft.print(status.frequency);
-        tft.print(" MHz");
+        drawUiString(arFormat("Recording: %.2f MHz", (double)status.frequency), textX, textY, textW);
         tft.setTextColor(getColorVariation(bruceConfig.priColor), bruceConfig.bgColor);
-        tft.println("   Press [OK] to stop ");
+        drawUiString("Press [OK] to stop", textX, textY + AR_LINE_H, textW);
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         // Calculate bar dimensions
-        int centerY = (TFT_WIDTH / 2) + 20;      // Center axis for the bars
-        int maxBarHeight = (TFT_WIDTH / 2) - 50; // Maximum height of the bars
+        const int plotTop = textY + 2 * AR_LINE_H + 4;
+        const int plotBottom = tftHeight - BORDER_PAD_Y - 5;
+        int centerY = (plotTop + plotBottom) / 2;
+        int maxBarHeight = max(1, (plotBottom - plotTop) / 2);
 
         // Draw the latest bar
         int rssi = status.latestRssi;
         // Normalize RSSI to bar height (RSSI values are typically negative)
-        int barHeight = map(rssi, -90, -45, 1, maxBarHeight);
+        int barHeight = constrain(map(rssi, -90, -45, 1, maxBarHeight), 1L, (long)maxBarHeight);
 
         // Calculate bar position
         int x = 20 + (int)(status.rssiCount * 1.35);
@@ -224,9 +230,10 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     rf_raw_record_draw(status);
 
     // Initialize RF module and update display
-    initRfModule(
+    if (!initRfModule(
         "rx", 433.92
-    ); // Frequency scan doesnt work when initializing the module with a different frequency
+    )) return; // Frequency scan needs the initial 433.92 MHz configuration.
+    RfModuleCleanup radioCleanup;
     Serial.println("RF Module Initialized");
 
     // Set frequency if fixed frequency mode is enabled
@@ -250,7 +257,6 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     if (bruceConfigPins.rfModule == M5_RF_MODULE) {
         RfRxSession rx;
         if (!rx.begin()) {
-            deinitRfModule();
             return;
         }
         Serial.println("M5 GPIO RAW recorder initialized");
@@ -293,12 +299,11 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
 
         Serial.println("Recording stopped.");
         rx.end();
-        deinitRfModule();
         return;
     }
 
     rmt_channel_handle_t rx_ch = NULL;
-    rx_ch = setup_rf_rx();
+    rx_ch = setup_rf_rx(true); // This scope owns the configured radio and its cleanup.
     if (rx_ch == NULL) return;
     ESP_LOGI("RMT_SPECTRUM", "register RX done callback");
     QueueHandle_t receive_queue = xQueueCreate(1, sizeof(rmt_rx_done_event_data_t));
@@ -330,6 +335,12 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
             if (rx_size >= 5) valid_signal = true;
             if (valid_signal) {         // ignore codes shorter than 5 items
                 rmt_symbol_word_t *code = (rmt_symbol_word_t *)malloc(rx_size * sizeof(rmt_symbol_word_t));
+                if (code == nullptr) {
+                    status.recordingFinished = true;
+                    returnToMenu = true;
+                    displayError("Out of memory", true);
+                    break; // Reach the shared RMT/queue/radio cleanup below.
+                }
 
                 // Gap calculation
                 unsigned long long signalDuration = 0;
@@ -361,7 +372,6 @@ void rf_raw_record_create(RawRecording &recorded, bool &returnToMenu) {
     rmt_disable(rx_ch);
     rmt_del_channel(rx_ch);
     vQueueDelete(receive_queue);
-    deinitRfModule();
 }
 
 int rf_raw_record_options(bool saved) {
@@ -382,12 +392,24 @@ int rf_raw_record_options(bool saved) {
     return option;
 }
 
+static void rf_raw_record_clear(RawRecording &recorded) {
+    for (auto &code : recorded.codes) free(code);
+    recorded.codes.clear();
+    recorded.codeLengths.clear();
+    recorded.gaps.clear();
+    recorded.frequency = 0;
+}
+
 void rf_raw_record() {
     bool replaying = false;
     bool returnToMenu = false;
     bool saved = false;
     int option = 3;
     RawRecording recorded;
+    struct RecordingCleanup {
+        RawRecording &recorded;
+        ~RecordingCleanup() { rf_raw_record_clear(recorded); }
+    } cleanup{recorded};
     while (option != 4) {
         if (option == 1) { // Replay
             rf_raw_emit(recorded, returnToMenu);
@@ -396,11 +418,7 @@ void rf_raw_record() {
             rf_raw_save(recorded);
         } else if (option == 3) { // Discard
             saved = false;
-            for (auto &code : recorded.codes) free(code);
-            recorded.codes.clear();
-            recorded.codeLengths.clear();
-            recorded.gaps.clear();
-            recorded.frequency = 0;
+            rf_raw_record_clear(recorded);
             rf_raw_record_create(recorded, returnToMenu);
         }
 
@@ -408,10 +426,5 @@ void rf_raw_record() {
         option = rf_raw_record_options(saved);
         vTaskDelay(pdMS_TO_TICKS(1));
     }
-    for (auto &code : recorded.codes) free(code);
-    recorded.codes.clear();
-    recorded.codeLengths.clear();
-    recorded.gaps.clear();
-    recorded.frequency = 0;
     return;
 }

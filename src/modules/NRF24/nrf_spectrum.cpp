@@ -139,8 +139,7 @@ void nrf_spectrum() {
                 lastRow = millis();
                 plot.pushRow(env);
                 plot.status(
-                    "peak ch" + String(maxCh) + "  " + String(2.400f + maxCh * 0.001f, 3) + "GHz  " +
-                    String(env[hlC]) + "%"
+                    arFormat("peak ch%d %.3fGHz %u%%", maxCh, 2.400f + maxCh * 0.001f, (unsigned)env[hlC])
                 );
             }
         }

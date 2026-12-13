@@ -102,143 +102,36 @@ void drawMenuItem(
     const LayoutConfig &layout, MenuItem itemIndex, bool isSelected, bool isEdit, const ClickerConfig &config,
     bool custom_mode
 ) {
-    int yPos = 0;
-
-    // Calculate Y position dynamically
-    if (itemIndex < ITEM_START) {
-        // Regular menu items stacked vertically
-        yPos = layout.start_y + itemIndex * (layout.item_height + layout.item_spacing);
-    } else {
-        // START button positioned at bottom with spacing
-        yPos =
-            layout.start_y + 3 * (layout.item_height + layout.item_spacing) + ((tftHeight > 200) ? 30 : 15);
-
-        // Ensure button doesn't overflow screen
-        int bottomMargin = (tftHeight > 200) ? 10 : 5;
-        if (yPos + layout.button_height > tftHeight - bottomMargin) {
-            yPos = tftHeight - layout.button_height - bottomMargin;
-        }
+    int y = layout.start_y + itemIndex * (layout.item_height + layout.item_spacing);
+    if (itemIndex == ITEM_START) y = tftHeight - layout.button_height - 5;
+    const int height = itemIndex == ITEM_START ? layout.button_height : layout.item_height;
+    tft.fillRect(layout.margin - 5, y - 4, tftWidth - 2 * layout.margin + 10, height + 8, bruceConfig.bgColor);
+    uint16_t bg = bruceConfig.bgColor;
+    if (itemIndex == ITEM_START) {
+        bg = isSelected ? TFT_DARKGREEN : TFT_DARKGREY;
+        tft.fillRoundRect(layout.margin, y, tftWidth - 2 * layout.margin, height, 6, bg);
+    } else if (isSelected) {
+        tft.drawRoundRect(layout.margin - 3, y - 3, tftWidth - 2 * layout.margin + 6, height + 6, 5,
+                          isEdit ? TFT_GREEN : bruceConfig.priColor);
     }
-
-    // Clear item area to prevent visual artifacts
-    int clearHeight = (itemIndex == ITEM_START) ? layout.button_height : layout.item_height;
-    tft.fillRect(
-        layout.margin - 5, yPos - 5, tftWidth - 2 * layout.margin + 10, clearHeight + 10, bruceConfig.bgColor
-    );
-
     tft.setTextSize(layout.text_size_large);
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-
-    // Draw selection border (green when editing, white when selected)
-    if (isSelected && itemIndex != ITEM_START) {
-        uint16_t borderColor = isEdit ? TFT_GREEN : bruceConfig.priColor;
-        int borderWidth = isEdit ? 2 : 1;
-
-        for (int i = 0; i < borderWidth; i++) {
-            tft.drawRoundRect(
-                layout.margin - 3 + i,
-                yPos - 3 + i,
-                tftWidth - 2 * layout.margin + 6 - 2 * i,
-                layout.item_height + 6 - 2 * i,
-                5,
-                borderColor
-            );
-        }
+    tft.setTextColor(itemIndex == ITEM_START ? TFT_WHITE : bruceConfig.priColor, bg);
+    const int textY = y + (height - 18) / 2;
+    if (itemIndex == ITEM_START) {
+        drawUiString("START CLICK", layout.margin, textY, tftWidth - 2 * layout.margin, 1);
+        return;
     }
-
-    // Calculate vertical centering for text
-    int contentY = yPos + (layout.item_height - layout.text_size_large * 8) / 2;
-    int rightMargin = 15;
-    int unitX = tftWidth - layout.margin - rightMargin;
-
-    // Draw item-specific content
-    switch (itemIndex) {
-        case ITEM_DELAY: {
-            // Label on left
-            tft.setCursor(layout.margin + 2, contentY);
-            tft.print("Delay:");
-
-            // Value on right with unit
-            char delayStr[16];
-            snprintf(delayStr, sizeof(delayStr), "%lu", config.delay_ms);
-            int numWidth = strlen(delayStr) * 6 * layout.text_size_large;
-
-            tft.setCursor(unitX - numWidth - 12, contentY);
-            if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-            tft.print(delayStr);
-
-            tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            tft.print("ms");
-            break;
-        }
-
-        case ITEM_BUTTON: {
-            // Label on left
-            tft.setCursor(layout.margin + 2, contentY);
-            tft.print("Button:");
-
-            // Button name on right
-            const char *btnName = BUTTON_NAMES[config.button_type];
-            int textWidth = strlen(btnName) * 6 * layout.text_size_large;
-
-            tft.setCursor(unitX - textWidth, contentY);
-            if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-            tft.print(btnName);
-            break;
-        }
-
-        case ITEM_CLICKS: {
-            // Label on left
-            tft.setCursor(layout.margin + 2, contentY);
-            tft.print("Clicks:");
-
-            // Display value based on mode
-            if (custom_mode) {
-                // Show "Custom" when user is entering manual value
-                const char *customText = "Custom";
-                int textWidth = strlen(customText) * 6 * layout.text_size_large;
-                tft.setCursor(unitX - textWidth, contentY);
-                if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                tft.print(customText);
-            } else if (config.max_clicks == 0) {
-                // Show "Infinite" or "INF" for unlimited clicks
-                const char *infText = (tftWidth > 200) ? "Infinite" : "INF";
-                int textWidth = strlen(infText) * 6 * layout.text_size_large;
-                tft.setCursor(unitX - textWidth, contentY);
-                if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                tft.print(infText);
-            } else {
-                // Show numeric value
-                char clicksStr[16];
-                snprintf(clicksStr, sizeof(clicksStr), "%d", config.max_clicks);
-                int numWidth = strlen(clicksStr) * 6 * layout.text_size_large;
-                tft.setCursor(unitX - numWidth, contentY);
-                if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
-                tft.print(clicksStr);
-            }
-            break;
-        }
-
-        case ITEM_START: {
-            // Draw styled button
-            uint16_t btnColor = isSelected ? TFT_DARKGREEN : TFT_DARKGREY;
-            tft.fillRoundRect(
-                layout.margin, yPos, tftWidth - 2 * layout.margin, layout.button_height, 8, btnColor
-            );
-
-            // Centered text
-            tft.setTextColor(TFT_WHITE, btnColor);
-            const char *btnText = (tftWidth > 200) ? "START CLICK" : "START";
-            int textWidth = strlen(btnText) * 6 * layout.text_size_large;
-            tft.setCursor(
-                (tftWidth - textWidth) / 2, yPos + (layout.button_height - layout.text_size_large * 8) / 2
-            );
-            tft.print(btnText);
-            break;
-        }
-
-        default: break;
+    String label, value;
+    if (itemIndex == ITEM_DELAY) { label = "Delay:"; value = String(config.delay_ms) + " ms"; }
+    else if (itemIndex == ITEM_BUTTON) { label = "Button:"; value = BUTTON_NAMES[config.button_type]; }
+    else {
+        label = "Clicks:";
+        value = custom_mode ? "Custom" : (config.max_clicks == 0 ? "Infinite" : String(config.max_clicks));
     }
+    const int half = (tftWidth - 2 * layout.margin) / 2;
+    drawUiString(label, arUI() ? tftWidth / 2 : layout.margin + 2, textY, half - 4, arUI() ? 0 : 2);
+    if (isEdit && isSelected) tft.setTextColor(TFT_YELLOW, bg);
+    drawUiString(value, arUI() ? layout.margin + 2 : tftWidth / 2, textY, half - 4, arUI() ? 2 : 0);
 }
 
 /**
@@ -248,20 +141,16 @@ void drawMenuItem(
  */
 void drawConfigScreen(const LayoutConfig &layout) {
     tft.fillScreen(bruceConfig.bgColor);
-
-    // Header bar with app title
     tft.fillRect(0, 0, tftWidth, layout.header_height, bruceConfig.priColor);
     tft.setTextColor(bruceConfig.bgColor, bruceConfig.priColor);
     tft.setTextSize(layout.text_size_large);
-    tft.setCursor(layout.margin, (layout.header_height - (layout.text_size_large * 8)) / 2);
-    tft.println("AUTO CLICKER v1.1");
-
-    // Footer with control hints (only on larger screens)
+    drawUiString("AUTO CLICKER v1.1", layout.margin, (layout.header_height - 18) / 2,
+                 tftWidth - 2 * layout.margin, 1);
     if (tftHeight > 200) {
         tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
         tft.setTextSize(layout.text_size_small);
-        tft.setCursor(layout.margin, tftHeight - 15);
-        tft.print("NAV: ^v | EDIT: Sel | START: Sel");
+        drawUiString("NAV: ^v | EDIT: Sel | START: Sel", layout.margin, tftHeight - 20,
+                     tftWidth - 2 * layout.margin, 1);
     }
 }
 
@@ -273,41 +162,19 @@ void drawConfigScreen(const LayoutConfig &layout) {
  */
 void drawClickingScreen(const LayoutConfig &layout, const char *buttonName) {
     tft.fillScreen(bruceConfig.bgColor);
-
-    // Animated header to show active state
-    const int headerHeight = (tftHeight > 200) ? 40 : 30;
+    const int headerHeight = 30;
     tft.fillRect(0, 0, tftWidth, headerHeight, TFT_DARKGREEN);
-    tft.setTextSize((tftWidth > 200) ? 2 : 1);
+    tft.setTextSize(2);
     tft.setTextColor(TFT_WHITE, TFT_DARKGREEN);
-
-    const char *headerText = (tftWidth > 200) ? "-> CLICKING <-" : "-> CLICK <-";
-    int headerWidth = strlen(headerText) * 6 * ((tftWidth > 200) ? 2 : 1);
-    tft.setCursor((tftWidth - headerWidth) / 2, (headerHeight - 16) / 2);
-    tft.print(headerText);
-
-    // Static configuration info
-    const int infoY = headerHeight + 10;
+    drawUiString("CLICKING", layout.margin, 6, tftWidth - 2 * layout.margin, 1);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.setTextSize(layout.text_size_small);
-
-    // Line 1: Delay and button type
-    tft.setCursor(layout.margin, infoY);
-    tft.print("Delay: ");
-    tft.print(config.delay_ms);
-    tft.print("ms | Btn: ");
-    tft.print(buttonName);
-
-    // Line 2: Target (if finite)
-    if (config.max_clicks > 0) {
-        tft.setCursor(layout.margin, infoY + 12);
-        tft.print("Target: ");
-        tft.print(config.max_clicks);
-        tft.print(" clicks");
-    }
-
-    // Line 3: Stop instructions
-    tft.setCursor(layout.margin, infoY + ((config.max_clicks > 0) ? 24 : 12));
-    tft.print("Press SEL to stop");
+    tft.setTextSize(1);
+    drawUiString(arFormat("Delay: %lu ms | Button: %s", config.delay_ms, arTr(buttonName).c_str()),
+                 layout.margin, 38, tftWidth - 2 * layout.margin, 1);
+    if (config.max_clicks > 0)
+        drawUiString(arFormat("Target: %d clicks", config.max_clicks), layout.margin, 58,
+                     tftWidth - 2 * layout.margin, 1);
+    drawUiString("Press SEL to stop", layout.margin, 78, tftWidth - 2 * layout.margin, 1);
 }
 
 /**
@@ -318,45 +185,17 @@ void drawClickingScreen(const LayoutConfig &layout, const char *buttonName) {
  * @param totalClicks Total clicks performed so far
  */
 void updateCPSDisplay(const LayoutConfig &layout, int currentCPS, unsigned long totalClicks) {
-    const int cpsY = tftHeight / 2 + 10;
-    const int cpsSize = (tftWidth > 200) ? 3 : 2;
-
-    // Clear previous CPS area to prevent overlap
-    tft.fillRect(0, cpsY - 5, tftWidth, cpsSize * 8 + 30, bruceConfig.bgColor);
-
-    // Large CPS value centered
-    char cpsStr[16];
-    snprintf(cpsStr, sizeof(cpsStr), "%d", currentCPS);
-    tft.setTextSize(cpsSize);
+    const int cpsY = tftHeight > 200 ? tftHeight / 2 + 10 : 102;
+    tft.fillRect(0, cpsY - 2, tftWidth, tftHeight - cpsY + 2, bruceConfig.bgColor);
+    tft.setTextSize(3);
     tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    int cpsWidth = strlen(cpsStr) * 6 * cpsSize;
-    tft.setCursor((tftWidth - cpsWidth) / 2, cpsY);
-    tft.print(cpsStr);
-
-    // Label below CPS value
-    tft.setTextSize(layout.text_size_small);
+    tft.drawCentreString(String(currentCPS), tftWidth / 2, cpsY, 1);
+    tft.setTextSize(1);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    const char *label = "Clicks/Second";
-    int labelWidth = strlen(label) * 6;
-    tft.setCursor((tftWidth - labelWidth) / 2, cpsY + cpsSize * 8 + 5);
-    tft.print(label);
-
-    // Progress indicator
-    if (config.max_clicks > 0) {
-        // Show progress towards target
-        char progressStr[32];
-        snprintf(progressStr, sizeof(progressStr), "%lu / %d", totalClicks, config.max_clicks);
-        int progressWidth = strlen(progressStr) * 6;
-        tft.setCursor((tftWidth - progressWidth) / 2, cpsY + cpsSize * 8 + 18);
-        tft.print(progressStr);
-    } else {
-        // Show total count for infinite mode
-        char totalStr[32];
-        snprintf(totalStr, sizeof(totalStr), "Tot: %lu", totalClicks);
-        int totalWidth = strlen(totalStr) * 6;
-        tft.setCursor((tftWidth - totalWidth) / 2, cpsY + cpsSize * 8 + 18);
-        tft.print(totalStr);
-    }
+    drawUiString("Clicks/Second", layout.margin, cpsY + 25, tftWidth - 2 * layout.margin, 1);
+    String total = config.max_clicks > 0 ? String(totalClicks) + " / " + String(config.max_clicks)
+                                        : arFormat("Total: %lu", totalClicks);
+    drawUiString(total, layout.margin, cpsY + 45, tftWidth - 2 * layout.margin, 1);
 }
 
 /**
@@ -374,42 +213,18 @@ void drawSummaryScreen(
     unsigned long delay_ms, int max_clicks
 ) {
     tft.fillScreen(bruceConfig.bgColor);
-
-    // Header shows completion status
-    uint16_t headerColor = completed ? TFT_DARKGREEN : TFT_DARKGREY;
-    tft.fillRect(0, 0, tftWidth, layout.header_height, headerColor);
-    tft.setTextColor(TFT_WHITE, headerColor);
-    tft.setTextSize(layout.text_size_large);
-
-    const char *statusText = completed ? "COMPLETED" : "STOPPED";
-    int statusWidth = strlen(statusText) * 6 * layout.text_size_large;
-    tft.setCursor((tftWidth - statusWidth) / 2, (layout.header_height - 16) / 2);
-    tft.print(statusText);
-
-    // Display statistics
+    uint16_t bg = completed ? TFT_DARKGREEN : TFT_DARKGREY;
+    tft.fillRect(0, 0, tftWidth, layout.header_height, bg);
+    tft.setTextColor(TFT_WHITE, bg);
+    tft.setTextSize(2);
+    drawUiString(completed ? "COMPLETED" : "STOPPED", layout.margin, 3, tftWidth - 2 * layout.margin, 1);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    tft.setTextSize(layout.text_size_small);
-    int infoY = layout.header_height + 20;
-
-    // Total clicks with target (if applicable)
-    tft.setCursor(layout.margin, infoY);
-    tft.print("Clicks: ");
-    tft.print(totalClicks);
-    if (max_clicks > 0) {
-        tft.print(" / ");
-        tft.print(max_clicks);
-    }
-
-    // Button used
-    tft.setCursor(layout.margin, infoY + 15);
-    tft.print("Button: ");
-    tft.print(buttonName);
-
-    // Delay configuration
-    tft.setCursor(layout.margin, infoY + 30);
-    tft.print("Delay: ");
-    tft.print(delay_ms);
-    tft.print("ms");
+    tft.setTextSize(1);
+    String clicks = max_clicks > 0 ? arFormat("Clicks: %lu / %d", totalClicks, max_clicks)
+                                  : arFormat("Clicks: %lu", totalClicks);
+    drawUiString(clicks, layout.margin, 44, tftWidth - 2 * layout.margin, 1);
+    drawUiString(arFormat("Button: %s", arTr(buttonName).c_str()), layout.margin, 66, tftWidth - 2 * layout.margin, 1);
+    drawUiString(arFormat("Delay: %lu ms", delay_ms), layout.margin, 88, tftWidth - 2 * layout.margin, 1);
 }
 
 /**
@@ -432,7 +247,7 @@ void drawUSBInitScreen(const LayoutConfig &layout) {
     const char *headerText = "USB INIT";
     int headerWidth = strlen(headerText) * 6 * ((tftWidth > 200) ? 2 : 1);
     tft.setCursor((tftWidth - headerWidth) / 2, (headerHeight - 16) / 2);
-    tft.print(headerText);
+    drawUiString(headerText, layout.margin, (headerHeight - 18) / 2, tftWidth - 2 * layout.margin, 1);
 
     // Message
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
@@ -442,12 +257,12 @@ void drawUSBInitScreen(const LayoutConfig &layout) {
     const char *msg1 = "Initializing USB HID...";
     int msg1Width = strlen(msg1) * 6;
     tft.setCursor((tftWidth - msg1Width) / 2, msgY);
-    tft.print(msg1);
+    drawUiString(msg1, layout.margin, msgY, tftWidth - 2 * layout.margin, 1);
 
     const char *msg2 = "Please wait";
     int msg2Width = strlen(msg2) * 6;
     tft.setCursor((tftWidth - msg2Width) / 2, msgY + 15);
-    tft.print(msg2);
+    drawUiString(msg2, layout.margin, msgY + 22, tftWidth - 2 * layout.margin, 1);
 
     // Countdown animation (3 seconds)
     tft.setTextSize((tftWidth > 200) ? 3 : 2);
@@ -835,7 +650,7 @@ void clicker_setup() {
     int promptY = tftHeight - 20;
     tft.fillRect(0, promptY - 5, tftWidth, 25, bruceConfig.bgColor);
     tft.setCursor(layout.margin, promptY);
-    tft.print("OK: Restart | ESC: Exit");
+    drawUiString("OK: Restart | ESC: Exit", layout.margin, tftHeight - 20, tftWidth - 2 * layout.margin, 1);
 
     // Wait for user decision
     bool userChoice = false;
@@ -892,11 +707,11 @@ void bleClickerSetup() {
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
     tft.setTextSize(FM);
     tft.setCursor(BORDER_PAD_X, tftHeight / 2 - LH * FM / 2);
-    tft.print("BLE Mode");
+    uiPrint("BLE Mode");
 
     tft.setTextSize(FP);
     tft.setCursor(BORDER_PAD_X, tftHeight / 2 + LH * FM + 4);
-    tft.print("Not yet implemented");
+    uiPrint("Not yet implemented");
 
     delay(2000);
     // Serial.println("[CLICKER] BLE mode requested but not implemented");

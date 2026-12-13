@@ -234,16 +234,16 @@ void displayStats(JammerState &state, int x, int y) {
     float jps = state.runtime > 0 ? (float)state.jamCount / state.runtime : 0;
 
     // Display jam count
-    tft.print("Jams : ");
+    uiPrint("Jams: ");
     tft.println(state.jamCount);
 
     // Display runtime in MM:SS format
     tft.setCursor(tftWidth / 2, tft.getCursorY() + 5);
-    tft.printf("Time : %02d:%02d", state.runtime / 60, state.runtime % 60);
+    uiPrintf("Time: %02u:%02u", (unsigned)(state.runtime / 60), (unsigned)(state.runtime % 60));
 
     // Display efficiency metric
     tft.setCursor(tftWidth / 2, tft.getCursorY() + 12);
-    tft.printf("J/s  : %.1f", jps);
+    uiPrintf("J/s: %.1f", (double)jps);
 }
 
 /**
@@ -391,87 +391,50 @@ void setupJammer(IRsend &irsend) {
  * @param state Current jammer configuration and state
  */
 void renderJammerUI(JammerState &state) {
-    // Throttle UI updates to reduce flicker and improve performance
-    uint32_t currentMillis = millis();
-    if (!state.redraw && currentMillis - state.lastUIUpdate < 300) return;
-
-    // Create blinking effect for active status indicator
-    bool blinkState = (currentMillis % 600 < 300);
-    state.lastUIUpdate = currentMillis;
-
-    // Calculate layout dimensions based on screen size
-    int contentWidth = tftWidth - 20;
-    int yStart = BORDER_PAD_Y;
-    int ySpacing = 10;
-    int rightColumnX = tftWidth / 2 + 10;
-
-    // Full screen redraw only when necessary
-    if (state.redraw) {
-        // Clear content area
-        tft.fillRect(10, yStart, contentWidth, tftHeight - 55, bruceConfig.bgColor);
-
-        // Draw title
-        tft.setCursor(10, yStart);
-        tft.setTextSize(FM);
-        tft.setTextColor(TFT_CYAN, bruceConfig.bgColor);
-        padprint("IR Jammer");
-        tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
+    uint32_t now = millis();
+    if (!state.redraw && now - state.lastUIUpdate < 300) return;
+    state.lastUIUpdate = now;
+    // Seven selectable parameters cannot fit as seven Arabic rows on a 170px panel.
+    // Keep the selected parameter visible in a scrolling viewport; stats use a separate column.
+    drawMainBorderWithTitle("IR Jammer");
+    std::vector<String> rows = {
+        arFormat("Status: %s", arTr(state.jamming_active ? "ACTIVE" : "PAUSED").c_str()),
+        arFormat("Frequency: %u kHz", (unsigned)(getFrequency(state.current_freq_idx) / 1000)),
+        arFormat("Mode: %s", arTr(getModeName(state.currentMode)).c_str())
+    };
+    if (state.currentMode == BASIC) rows.push_back(arFormat("Timing: %u us", (unsigned)state.markTiming));
+    else if (state.currentMode == ENHANCED_BASIC) {
+        rows.push_back(arFormat("Mark: %u us", (unsigned)state.markTiming));
+        rows.push_back(arFormat("Space: %u us", (unsigned)state.spaceTiming));
+        rows.push_back(arFormat("Power: %u", (unsigned)state.jamDensity));
+    } else if (state.currentMode == SWEEP) {
+        rows.push_back(arFormat("Minimum: %u us", (unsigned)state.minTiming));
+        rows.push_back(arFormat("Maximum: %u us", (unsigned)state.maxTiming));
+        rows.push_back(arFormat("Speed: %u", (unsigned)state.sweepSpeed));
+        rows.push_back(arFormat("Power: %u", (unsigned)state.jamDensity));
+    } else rows.push_back(arFormat("Power: %u", (unsigned)state.jamDensity));
+    const int top = BORDER_PAD_Y + AR_LINE_H + 2;
+    const int foot = tftHeight - 2 * AR_LINE_H - 5;
+    const int lineH = AR_LINE_H + 2;
+    const int visible = max(1, (foot - top) / lineH);
+    const int selected = min((int)state.settingIndex, (int)rows.size() - 1);
+    const int first = max(0, min(selected - visible + 1, (int)rows.size() - visible));
+    const int leftW = tftWidth * 3 / 5 - 16;
+    for (int i = first, y = top; i < (int)rows.size() && i < first + visible; ++i, y += lineH) {
+        uint16_t fg = i == selected ? TFT_YELLOW : bruceConfig.priColor;
+        tft.setTextColor(fg, bruceConfig.bgColor);
+        drawUiString(rows[i], 10, y, leftW);
     }
-
-    // Show activity indicator when jamming is active
-    if (state.jamming_active && blinkState) {
-        tft.setCursor(tftWidth / 2, tft.getCursorY());
-        tft.setTextColor(TFT_MAGENTA, bruceConfig.bgColor);
-        tft.println("*");
-    } else {
-        tft.setCursor(tftWidth / 2, tft.getCursorY());
-        tft.println(" ");
-    }
-
-    // Display current status with highlighting for selected setting
-    int curY = yStart + LH * FM + 4;
-    tft.setCursor(10, curY);
-    tft.setTextSize(FP);
-    tft.setTextColor((state.settingIndex == 0) ? TFT_YELLOW : bruceConfig.priColor, bruceConfig.bgColor);
-    padprint("STATUS: ");
-    tft.setTextColor(state.jamming_active ? TFT_RED : TFT_WHITE, bruceConfig.bgColor);
-    tft.println(state.jamming_active ? "ACTIVE " : "PAUSED ");
-
-    // Display frequency setting
-    curY += ySpacing + 10;
-    tft.setCursor(10, curY);
-    tft.setTextColor((state.settingIndex == 1) ? TFT_YELLOW : bruceConfig.priColor, bruceConfig.bgColor);
-    padprint("FREQ: ");
-    tft.print(String(getFrequency(state.current_freq_idx) / 1000));
-    tft.println(" kHz    ");
-
-    // Display mode selection
-    curY += ySpacing;
-    tft.setCursor(10, curY);
-    tft.setTextColor((state.settingIndex == 2) ? TFT_YELLOW : bruceConfig.priColor, bruceConfig.bgColor);
-    padprint("MODE: ");
-    tft.println(getModeName(state.currentMode));
-
-    // Display mode-specific settings
-    renderModeSettings(state, curY, ySpacing);
-
-    // Show performance statistics
-    displayStats(state, rightColumnX, tftHeight / 2 - 25);
-
-    // Display user instructions at the bottom of the screen
-    int instructionsY = tftHeight - 20;
-    tft.setCursor(10, instructionsY);
-    tft.setTextSize(FP);
-    tft.setTextColor(TFT_BLUE, bruceConfig.bgColor);
-    padprintln("[SEL] Change Set. | [NEXT/PREV] Adjust Val. ");
-
-    // Display exit instruction in top-right corner
-    tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-    tft.setCursor(tftWidth - 70, BORDER_PAD_Y);
-    tft.print("[ESC] Exit");
+    if (state.jamming_active) state.runtime = (millis() - state.startTime) / 1000;
+    float rate = state.runtime ? (float)state.jamCount / state.runtime : 0;
+    const int statX = tftWidth * 3 / 5;
+    tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
+    drawUiString(arFormat("Jams: %lu", (unsigned long)state.jamCount), statX, top, tftWidth - statX - 10);
+    drawUiString(arFormat("Time: %02u:%02u", (unsigned)(state.runtime / 60), (unsigned)(state.runtime % 60)), statX, top + lineH, tftWidth - statX - 10);
+    drawUiString(arFormat("J/s: %.1f", (double)rate), statX, top + 2 * lineH, tftWidth - statX - 10);
     tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-
-    // Reset redraw flag now that UI is updated
+    drawUiString("[SEL] Setting  [PREV/NEXT] Value", 10, foot, tftWidth - 20, 1);
+    drawUiString("[ESC] Exit", 10, foot + AR_LINE_H, tftWidth - 20, 1);
     state.redraw = false;
 }
 

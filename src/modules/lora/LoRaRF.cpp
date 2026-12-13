@@ -24,7 +24,7 @@ bool intlora = true;
 // scrolling thing
 std::vector<String> messages;
 int scrollOffset = 0;
-const int maxMessages = 19;
+int maxMessages = 5;
 
 #define spreadingFactor 9
 #define SignalBandwidth 31.25E3
@@ -32,9 +32,9 @@ const int maxMessages = 19;
 #define preambleLength 8
 
 int contentWidth = tftWidth - 20;
-int yStart = 35;
+int yStart = 52;
 int yPos = yStart;
-int ySpacing = LH * FP + 2;
+int ySpacing = 20;
 int rightColumnX = tftWidth / 2 + 10;
 SPIClass *loraSpi = nullptr;
 Module *loraModule = nullptr;
@@ -75,11 +75,18 @@ int getLoraResetPin() { return bruceConfigPins.LoRa_bus.io0; }
 int getLoraCsPin() { return bruceConfigPins.LoRa_bus.cs; }
 
 void clearLoraRadio() {
+    loraInterruptEnabled = false;
+    loraPacketReceived = false;
+    intlora = false;
     if (lora1276) {
+        lora1276->clearDio0Action();
+        lora1276->standby();
         delete lora1276;
         lora1276 = nullptr;
     }
     if (lora1262) {
+        lora1262->clearDio1Action();
+        lora1262->standby();
         delete lora1262;
         lora1262 = nullptr;
     }
@@ -87,6 +94,19 @@ void clearLoraRadio() {
         delete loraModule;
         loraModule = nullptr;
     }
+    // The bus is borrowed from the shared bus manager (or the global SPI).
+    // Never delete or end it when releasing this tool's owned radio objects.
+    loraSpi = nullptr;
+}
+
+static void releaseLoraSession() {
+    clearLoraRadio();
+    std::vector<String>().swap(messages);
+    msg = String();
+    rcvmsg = String();
+    displayName = String();
+    scrollOffset = 0;
+    update = false;
 }
 
 void onLoraPacket() {
@@ -128,8 +148,9 @@ bool startLoraRadio(float bandMHz) {
         return false;
     }
 
-    loraSpi = selectLoraSPIBus();
     clearLoraRadio();
+    loraSpi = selectLoraSPIBus();
+    loraInterruptEnabled = true;
     const int busyPin = (loraRadioVariant == LoRaRadioVariant::SX1262) ? getLoraBusyPin() : GPIO_NUM_NC;
     if (loraRadioVariant == LoRaRadioVariant::SX1262 && busyPin == GPIO_NUM_NC) {
         Serial.println("Warning: SX1262 selected but BUSY pin is not configured");
@@ -239,12 +260,12 @@ void render() {
     tft.setTextSize(FP);
     tft.fillScreen(TFT_BLACK);
     tft.setTextColor(0x6DFC);
-    if (!intlora) { tft.drawString("Lora Init Failed", 10, 13); }
+    if (!intlora) { drawUiString("LoRa Init Failed", 10, 6, tftWidth - 20, 1); }
     Serial.println(String(displayName));
-    tft.drawString("USRN: " + String(displayName), 10, 25);
+    drawUiString(arFormat("User: %s", displayName.c_str()), 10, 28, tftWidth - 20, 2);
 
     int yPos = yStart;
-    int endLine = scrollOffset + maxMessages;
+    int endLine = scrollOffset + (tftHeight - yStart) / ySpacing;
     if (endLine > messages.size()) endLine = messages.size();
     for (int i = scrollOffset; i < endLine; i++) {
         tft.setTextColor(bruceConfig.priColor);
@@ -279,9 +300,7 @@ void sendmsg() {
         tft.setTextColor(TFT_RED);
         tft.setTextSize(FM);
         tft.setCursor(BORDER_PAD_X, tftHeight / 2 - BORDER_PAD_X);
-        tft.print("LoRa not init!");
-
-        tft.drawCentreString("LoRa not initialized!", tftWidth / 2, tftHeight / 2, 2);
+        drawUiString("LoRa not initialized!", 8, tftHeight / 2 - 9, tftWidth - 16, 1);
         delay(1500);
         update = true;
         return;
@@ -316,7 +335,7 @@ void upress() {
 
 void downpress() {
     Serial.println("Down Pressed");
-    if (scrollOffset < messages.size() - maxMessages) {
+    if (messages.size() > (size_t)maxMessages && scrollOffset < (int)messages.size() - maxMessages) {
         scrollOffset++;
         update = true;
     }
@@ -406,7 +425,8 @@ void mainloop() {
     }
 }
 
-void lorachat() {
+static void runLoraChat() {
+    maxMessages = max(1, (tftHeight - yStart) / ySpacing);
     // set filesystem thing
     if (!LittleFS.exists("/chats.txt")) {
         File file = LittleFS.open("/chats.txt", "w");
@@ -455,6 +475,13 @@ void lorachat() {
     tft.setTextDatum(TL_DATUM);
     loadMessages();
     mainloop();
+}
+
+void lorachat() {
+    struct SessionCleanup {
+        ~SessionCleanup() { releaseLoraSession(); }
+    } cleanup;
+    runLoraChat();
 }
 
 // settings

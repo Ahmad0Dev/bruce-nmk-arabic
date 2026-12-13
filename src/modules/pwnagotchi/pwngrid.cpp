@@ -62,9 +62,9 @@ void add_new_peer(JsonDocument &json, signed int rssi) {
 
 // Delete pwngrid peers
 void clearPwngridPeers() {
-    pwngrid_peers.clear();
+    std::vector<pwngrid_peer>().swap(pwngrid_peers);
     pwngrid_friends_tot = 0;
-    pwngrid_last_friend_name = "";
+    pwngrid_last_friend_name = String();
 }
 void delete_peer_gone() { // Delete peers wigh pwngrid_peers.gone = true
     auto it = std::remove_if(pwngrid_peers.begin(), pwngrid_peers.end(), [](const pwngrid_peer &p) {
@@ -228,6 +228,8 @@ void getMAC(char *addr, uint8_t *data, uint16_t offset) {
 }
 
 void pwnSnifferCallback(void *buf, wifi_promiscuous_pkt_type_t type) {
+    SnifferCallbackScope callback;
+    if (!callback.accepted) return;
     sniffer(buf, type);
     wifi_promiscuous_pkt_t *snifferPacket = (wifi_promiscuous_pkt_t *)buf;
     WifiMgmtHdr *frameControl = (WifiMgmtHdr *)snifferPacket->payload;

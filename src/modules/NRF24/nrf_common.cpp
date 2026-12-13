@@ -1,4 +1,5 @@
 #include "nrf_common.h"
+#include "core/scrollableTextArea.h"
 #include "../../core/bus_HAL.h"
 #include "../../core/mykeyboard.h"
 
@@ -7,24 +8,11 @@ HardwareSerial NRFSerial = HardwareSerial(2); // Uses UART2 for External NRF's
 SPIClass *NRFSPI;
 
 void nrf_info() {
-    tft.fillScreen(bruceConfig.bgColor);
-    tft.setTextSize(FM);
-    tft.setTextColor(TFT_RED, bruceConfig.bgColor);
-    tft.drawCentreString("_Disclaimer_", tftWidth / 2, 10, 1);
-    tft.setTextColor(TFT_WHITE, bruceConfig.bgColor);
-    tft.setTextSize(FP);
-    tft.setCursor(15, 33);
-    padprintln("These functions were made to be used in a controlled environment for STUDY only.");
-    padprintln("");
-    padprintln("DO NOT use these functions to harm people or companies, you can go to jail!");
-    tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-    padprintln("");
-    padprintln(
-        "This device is VERY sensible to noise, so long wires or passing near VCC line can make "
-        "things go wrong."
-    );
-    delay(1000);
-    while (!check(AnyKeyPress)) { vTaskDelay(pdMS_TO_TICKS(1)); }
+    ScrollableTextArea area("_Disclaimer_");
+    area.addUiLine("These functions were made to be used in a controlled environment for STUDY only.");
+    area.addUiLine("DO NOT use these functions to harm people or companies, you can go to jail!");
+    area.addUiLine("This device is VERY sensible to noise, so long wires or passing near VCC line can make things go wrong.");
+    area.show();
 }
 
 bool nrf_start(NRF24_MODE mode) {

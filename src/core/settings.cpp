@@ -124,8 +124,8 @@ void setBrightnessMenu() {
     if (val > 100) val = 100;
     if (val < 0) val = 0;
 
-    const int lineHeight = FM * LH;
-    const int hintHeight = FP * LH;
+    const int lineHeight = arUI() ? max(AR_LINE_H, FM * LH) : FM * LH;
+    const int hintHeight = arUI() ? max(AR_LINE_H, FP * LH) : FP * LH;
     const int sliderH = 12;
     const int radius = sliderH / 2;
     const int spacing = 8;
@@ -153,9 +153,7 @@ void setBrightnessMenu() {
             }
             tft.setTextSize(FM);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            tft.drawCentreString(
-                " Bright: " + String(val) + "% ", boxX + contentWidth / 2, boxY + paddingTop, 1
-            );
+            drawUiString(arFormat("Bright: %d%%", val), boxX, boxY + paddingTop, contentWidth, 1);
 
             int indicatorX = trackX + (trackW * val) / 100;
             tft.fillRect(trackX, trackY - 3, trackW, 3, bruceConfig.bgColor);
@@ -176,7 +174,7 @@ void setBrightnessMenu() {
 
             tft.setTextSize(FP);
             tft.setTextColor(bruceConfig.priColor, bruceConfig.bgColor);
-            tft.drawCentreString("Sel to apply", boxX + contentWidth / 2, trackY + sliderH + spacing, 1);
+            drawUiString("Sel to apply", boxX, trackY + sliderH + spacing, contentWidth, 1);
 
             setBrightness(val, false);
             redraw = false;
@@ -494,8 +492,8 @@ void setCustomUIColorSettingMenu(
     int selectedOption = loopOptions(
         options,
         MENU_TYPE_SUBMENU,
-        (String(colorType == 1 ? "Primary" : (colorType == 2 ? "Secondary" : "Background")) + " - " +
-         (rgb == 1 ? "Red" : (rgb == 2 ? "Green" : "Blue")))
+        (arTr(colorType == 1 ? "Primary" : (colorType == 2 ? "Secondary" : "Background")) + " - " +
+         arTr(rgb == 1 ? "Red" : (rgb == 2 ? "Green" : "Blue")))
             .c_str(),
         (rgb != 2) ? selectedIndex : (selectedIndex > 0 ? (selectedIndex + 1) / 2 : 0)
     );
@@ -1532,7 +1530,7 @@ void setMacAddressMenu() {
 
     options.clear();
     options = {
-        {"Default MAC (" + WiFi.macAddress() + ")",
+        {arFormat("Default MAC (%s)", WiFi.macAddress().c_str()),
          [&]() { bruceConfig.setWifiMAC(""); },
          bruceConfig.wifiMAC == ""},
         {"Set Custom MAC",
@@ -1777,7 +1775,7 @@ RELOAD:
                                : points.type == MIC_TYPE_I2S_MSB   ? "I2S MSB"
                                                                    : "PDM";
         options = {
-            {String("Type=" + String(typeName)).c_str(), [&]() { opt = 1; }},
+            {arFormat("Type: %s", typeName).c_str(), [&]() { opt = 1; }},
             {String("CLK/BCLK=" + String(points.clk)).c_str(), [&]() { opt = 2; }},
             {String("WS  =" + String(points.ws)).c_str(), [&]() { opt = 3; }},
             {String("DATA=" + String(points.data)).c_str(), [&]() { opt = 4; }},

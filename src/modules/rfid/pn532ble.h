@@ -3,6 +3,7 @@
 #ifndef LITE_VERSION
 #include "core/scrollableTextArea.h"
 #include "pn532_ble.h"
+#include "rfid_ble_session.h"
 #include <set>
 #include <vector>
 
@@ -36,7 +37,8 @@ public:
     };
 
 private:
-    PN532_BLE pn532_ble = PN532_BLE(true);
+    RfidBleSession _bleSession;
+    PN532_BLE pn532_ble{true};
 
     std::vector<uint8_t> buffer;
     void onNotify(uint8_t *data, size_t length);

@@ -706,7 +706,19 @@ String generalKeyboard(
                     tft.fillRect(btns_layout[5][0], 2, btns_layout[5][1], KBLH, TFT_DARKGREY);
                     tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), TFT_DARKGREY);
                 } else tft.setTextColor(getComplementaryColor2(bruceConfig.bgColor), bruceConfig.bgColor);
-                tft.drawString(direction ? "R/D" : "L/U", btns_layout[5][2], top_button_text_y);
+                // Direction icons stay legible in the small button in either language.
+                {
+                    const int cx = btns_layout[5][0] + btns_layout[5][1] / 2;
+                    const int cy = 2 + KBLH / 2;
+                    const int sign = direction ? 1 : -1;
+                    const uint16_t color = tft.getTextColor();
+                    tft.drawLine(cx - 9 - sign * 5, cy, cx - 9 + sign * 5, cy, color);
+                    tft.drawLine(cx - 9 + sign * 5, cy, cx - 9 + sign, cy - 4, color);
+                    tft.drawLine(cx - 9 + sign * 5, cy, cx - 9 + sign, cy + 4, color);
+                    tft.drawLine(cx + 8, cy - sign * 5, cx + 8, cy + sign * 5, color);
+                    tft.drawLine(cx + 8, cy + sign * 5, cx + 4, cy + sign, color);
+                    tft.drawLine(cx + 8, cy + sign * 5, cx + 12, cy + sign, color);
+                }
 #endif
                 if (password_toggle) {
                     bool highlighted = (x == password_button && y == -1);

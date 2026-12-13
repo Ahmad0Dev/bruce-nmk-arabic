@@ -44,6 +44,14 @@ RFID125::RFID125(RFID125_State initial_state) {
     setup();
 }
 
+RFID125::~RFID125() {
+    if (_stream) {
+        // This instance owns the UART object; HardwareSerial's destructor calls end().
+        delete _stream;
+        _stream = nullptr;
+    }
+}
+
 void RFID125::setup() {
     _stream = new HardwareSerial(1);
     _stream->begin(9600, SERIAL_8N1, RFID125_RX_PIN, RFID125_TX_PIN);
@@ -56,7 +64,6 @@ void RFID125::setup() {
 void RFID125::loop() {
     while (1) {
         if (check(EscPress)) {
-            _stream->end();
             returnToMenu = true;
             break;
         }

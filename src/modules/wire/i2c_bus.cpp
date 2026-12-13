@@ -121,7 +121,8 @@ static void i2c_device_menu(WireI2cDevice dev) {
                  int reg = i2c_pick_register("Register address:");
                  if (reg < 0) return;
                  String result = wire_i2c_read_reg(dev.addr, (uint8_t)reg, dev.bus, -1, -1);
-                 displayInfo(String(dev.addr, HEX) + ":reg " + String(reg, HEX) + " -> " + result, true);
+                 String detail = result.startsWith("ERR: ") ? arTrMsg(result.substring(5)) : result;
+                 displayInfo(arFormat("Address %02X, register %02X: %s", (unsigned)dev.addr, (unsigned)reg, detail.c_str()), true);
              }},
             {String("Write Register"),
              [dev, &sysWriteAllowed]() {
@@ -136,7 +137,7 @@ static void i2c_device_menu(WireI2cDevice dev) {
                  String result =
                      wire_i2c_write_reg(dev.addr, (uint8_t)reg, (uint8_t)value, dev.bus, -1, -1);
                  if (result.startsWith("OK")) displaySuccess("Write OK", true);
-                 else displayError("Write failed: " + result.substring(5), true);
+                 else displayError(arFormat("Write failed: %s", arTrMsg(result.substring(5)).c_str()), true);
              }},
             {String("Dump 256 Bytes"),
              [dev]() {

@@ -101,7 +101,7 @@ void ARPoisoner::loop() {
                 );
             }
             tmp = millis();
-            tft.drawRightString("     Waiting...", tftWidth - 12, tftHeight - 16, 1);
+            tft.drawRightString(arTr("Waiting..."), tftWidth - 12, tftHeight - AR_LINE_H - 4, 1);
         }
     }
     pcapFile.close();

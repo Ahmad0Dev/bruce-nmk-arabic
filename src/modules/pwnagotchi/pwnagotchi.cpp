@@ -201,8 +201,7 @@ static void reconPhase(BruceState &s) {
         s.phaseStart = millis();
 
         int totalAPs = registeredBeacons.size();
-        char buf[48];
-        snprintf(buf, sizeof(buf), "Found %d APs on %d channels", totalAPs, (int)s.sortedChannels.size());
+        String buf = arFormat("Found %d APs on %d channels", totalAPs, (int)s.sortedChannels.size());
         setMood(8, "(-@_@)", buf);
         updateUi(true);
         vTaskDelay(600 / portTICK_PERIOD_MS);
@@ -254,9 +253,8 @@ static void interactPhase(BruceState &s) {
             }
 
             if (s.didDeauth) {
-                char buf[48];
                 int attempted = apCount - skipped;
-                snprintf(buf, sizeof(buf), "Deauthing ch%d (%d/%d APs)", currentChan, attempted, apCount);
+                String buf = arFormat("Deauthing ch%d (%d/%d APs)", currentChan, attempted, apCount);
                 setMood(8, "(-@_@)", buf);
                 updateUi(true);
             }
@@ -270,10 +268,7 @@ static void interactPhase(BruceState &s) {
 
             ssize_t remaining = (ssize_t)s.sortedChannels.size() - (ssize_t)s.interactIdx;
             if (remaining > 0 && s.interactIdx < s.sortedChannels.size()) {
-                char buf[48];
-                snprintf(
-                    buf, sizeof(buf), "Next: ch%d (%d left)", s.sortedChannels[s.interactIdx], (int)remaining
-                );
+                String buf = arFormat("Next: ch%d (%d left)", s.sortedChannels[s.interactIdx], (int)remaining);
                 setMood(8, "(-@_@)", buf);
                 updateUi(true);
             }
@@ -318,6 +313,7 @@ static void advertisePhase(BruceState &s) {
 // brucegotchi_start — main entry point
 // ---------------------------------------------------------------------------
 void brucegotchi_start() {
+    SnifferSession snifferSession;
     set_pwnagotchi_exit(false);
 
     tft.fillScreen(bruceConfig.bgColor);
@@ -340,7 +336,10 @@ void brucegotchi_start() {
         handshakeFs = &LittleFS;
     }
     if (handshakeFs) {
-        sniffer_prepare_storage(handshakeFs, !isLittleFS);
+        if (!snifferSession.prepare(handshakeFs, !isLittleFS)) {
+            displayError("Sniffer queue error", true);
+            return;
+        }
         sniffer_set_mode(SnifferMode::HandshakesOnly);
         sniffer_reset_handshake_cache();
     }
@@ -425,6 +424,7 @@ void brucegotchi_start() {
     esp_wifi_set_promiscuous(false);         // stop promiscuous capture
     esp_wifi_set_promiscuous_rx_cb(nullptr); // remove sniffer callback
     wifiDisconnect();                        // fully stop WiFi (AP + STA + mode OFF)
+    snifferSession.close();                 // wait for the complete outer callbacks before clearing peers
     registeredBeacons.clear();               // clear AP beacon list
     clearPwngridPeers();                     // clear pwngrid peer list
     sniffer_reset_handshake_cache();         // clear handshake tracking state

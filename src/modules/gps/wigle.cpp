@@ -169,7 +169,7 @@ bool Wigle::upload_all(FS *fs, const String &folder, bool auto_delete) {
                 File file = fs->open(fullPath);
 
                 if (file) {
-                    if (!_upload_file(file, "Uploading " + String(i) + "...")) {
+                    if (!_upload_file(file, arFormat("Uploading %d...", i))) {
                         file.close();
                         displayError("File upload error", true);
                         return false;
@@ -185,8 +185,7 @@ bool Wigle::upload_all(FS *fs, const String &folder, bool auto_delete) {
     }
     root.close();
 
-    String plural = i > 2 ? "s" : "";
-    displaySuccess(String(i - 1) + " file" + plural + " uploaded", true);
+    displaySuccess(arFormat("Uploaded files: %d", i - 1), true);
     return true;
 }
 

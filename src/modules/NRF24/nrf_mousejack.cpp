@@ -597,19 +597,18 @@ static String mj_formatAddr(const MjTarget &t) {
 
 static void mj_drawScanScreen(uint8_t currentCh, bool initial) {
     int contentY = BORDER_PAD_Y + FM * LH + 4; // Below title
-    int footerH = FP * LH + 4;
-    int listY = contentY + 14; // Below status line
+    int footerH = AR_LINE_H + 4;
+    int listY = contentY + AR_LINE_H + 4; // Below status line
     int listH = tftHeight - listY - footerH - 6;
 
     if (initial) { drawMainBorderWithTitle("MOUSEJACK SCAN"); }
 
     // Status line (below title, inside border)
     tft.setTextSize(FP);
-    int rowH = LH * FP + 4;
+    int rowH = max(AR_LINE_H + 2, LH * FP + 4);
     tft.fillRect(7, contentY, tftWidth - 14, rowH, bruceConfig.bgColor);
     tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    char statusBuf[40];
-    snprintf(statusBuf, sizeof(statusBuf), "CH:%3d  Targets:%d", currentCh, mj_targetCount);
+    String statusBuf = arFormat("CH:%d Targets:%d", currentCh, mj_targetCount);
     tft.drawCentreString(statusBuf, tftWidth / 2, contentY, 1);
 
     // Target list
@@ -631,10 +630,10 @@ static void mj_drawScanScreen(uint8_t currentCh, bool initial) {
     }
 
     // Footer (inside border)
-    int footerY = tftHeight - BORDER_PAD_X - FP * LH - 2;
-    tft.fillRect(7, footerY, tftWidth - 14, FP * LH, bruceConfig.bgColor);
+    int footerY = tftHeight - BORDER_PAD_X - AR_LINE_H - 2;
+    tft.fillRect(7, footerY, tftWidth - 14, AR_LINE_H, bruceConfig.bgColor);
     tft.setTextColor(TFT_DARKGREY, bruceConfig.bgColor);
-    tft.drawCentreString("[ESC] Stop", tftWidth / 2, footerY, 1);
+    tft.drawCentreString(arTr("[ESC] Stop"), tftWidth / 2, footerY, 1);
 }
 
 // ── Scanning function ───────────────────────────────────────────
@@ -755,13 +754,13 @@ static void mj_attackString(int targetIndex) {
     tft.drawCentreString(
         "[" + String(mj_getTypeLabel(target.type)) + "] " + mj_formatAddr(target), tftWidth / 2, cy, 1
     );
-    cy += LH * FP + 8;
+    cy += max(AR_LINE_H + 4, LH * FP + 8);
     tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    tft.drawCentreString("Sending keystrokes...", tftWidth / 2, cy, 1);
-    cy += LH * FP + 8;
+    tft.drawCentreString(arTr("Sending keystrokes..."), tftWidth / 2, cy, 1);
+    cy += max(AR_LINE_H + 4, LH * FP + 8);
 
     // Show first 30 chars of the text
-    String preview = text.substring(0, 30);
+    String preview = text.substring(0, arUtf8Prefix(text.c_str(), 30));
     if (text.length() > 30) preview += "...";
     tft.setTextColor(TFT_YELLOW, bruceConfig.bgColor);
     tft.drawCentreString(preview, tftWidth / 2, cy, 1);
@@ -812,10 +811,10 @@ static void mj_attackDucky(int targetIndex) {
     tft.drawCentreString(
         "[" + String(mj_getTypeLabel(target.type)) + "] " + mj_formatAddr(target), tftWidth / 2, cy, 1
     );
-    cy += LH * FP + 8;
+    cy += max(AR_LINE_H + 4, LH * FP + 8);
     tft.setTextColor(TFT_GREEN, bruceConfig.bgColor);
-    tft.drawCentreString("Running script...", tftWidth / 2, cy, 1);
-    cy += LH * FP + 8;
+    tft.drawCentreString(arTr("Running script..."), tftWidth / 2, cy, 1);
+    cy += max(AR_LINE_H + 4, LH * FP + 8);
 
     // Show filename
     int lastSlash = filepath.lastIndexOf('/');

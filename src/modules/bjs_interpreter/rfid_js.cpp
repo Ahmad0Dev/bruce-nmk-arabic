@@ -9,13 +9,14 @@
 #include "helpers_js.h"
 #include "modules/rfid/srix_tool.h"
 #include "modules/rfid/tag_o_matic.h"
+#include <new>
 
 // Singleton instances for RFID readers
 static TagOMatic *g_tagReader = nullptr;
 
 static TagOMatic *getTagReader() {
     if (!g_tagReader) {
-        g_tagReader = new TagOMatic(true); // headless mode
+        g_tagReader = new (std::nothrow) TagOMatic(true); // headless mode
     }
     return g_tagReader;
 }
@@ -32,7 +33,7 @@ static SRIXTool *g_srixReader = nullptr;
 
 static SRIXTool *getSRIXReader() {
     if (!g_srixReader) {
-        g_srixReader = new SRIXTool(true); // headless mode
+        g_srixReader = new (std::nothrow) SRIXTool(true); // headless mode
     }
     return g_srixReader;
 }
@@ -42,6 +43,13 @@ static void clearSRIXReader() {
         delete g_srixReader;
         g_srixReader = nullptr;
     }
+}
+
+void rfid_js_release() {
+    // These singletons are private to this JS binding. Their destructors own
+    // the reader adapters/leases; do not deinitialize those resources twice.
+    clearTagReader();
+    clearSRIXReader();
 }
 
 // ============================================================================
@@ -56,6 +64,7 @@ JSValue native_rfidRead(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) { JS_ToInt32(ctx, &timeout, argv[0]); }
 
     TagOMatic *tagReader = getTagReader();
+    if (!tagReader) return JS_ThrowOutOfMemory(ctx);
 
     // Use existing headless functionality
     String jsonResult = tagReader->read_tag_headless(timeout);
@@ -101,6 +110,7 @@ JSValue native_rfidWrite(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) { JS_ToInt32(ctx, &timeout, argv[0]); }
 
     TagOMatic *tagReader = getTagReader();
+    if (!tagReader) return JS_ThrowOutOfMemory(ctx);
 
     // Use headless write function
     int result = tagReader->write_tag_headless(timeout);
@@ -141,6 +151,7 @@ JSValue native_rfidSave(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (!filename) { return JS_NULL; }
 
     TagOMatic *tagReader = getTagReader();
+    if (!tagReader) return JS_ThrowOutOfMemory(ctx);
 
     // Save file
     String result = tagReader->save_file_headless(String(filename));
@@ -172,6 +183,7 @@ JSValue native_rfidLoad(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (!filename) { return JS_NULL; }
 
     TagOMatic *tagReader = getTagReader();
+    if (!tagReader) return JS_ThrowOutOfMemory(ctx);
 
     // Load file
     bool success = tagReader->load_file_headless(String(filename));
@@ -247,6 +259,7 @@ JSValue native_srixRead(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) { JS_ToInt32(ctx, &timeout, argv[0]); }
 
     SRIXTool *srixReader = getSRIXReader();
+    if (!srixReader) return JS_ThrowOutOfMemory(ctx);
 
     // Use existing headless functionality
     String jsonResult = srixReader->read_tag_headless(timeout);
@@ -294,6 +307,7 @@ JSValue native_srixWrite(JSContext *ctx, JSValue *this_val, int argc, JSValue *a
     if (argc > 0 && JS_IsNumber(ctx, argv[0])) { JS_ToInt32(ctx, &timeout, argv[0]); }
 
     SRIXTool *srixReader = getSRIXReader();
+    if (!srixReader) return JS_ThrowOutOfMemory(ctx);
 
     // Use headless write function
     int result = srixReader->write_tag_headless(timeout);
@@ -334,6 +348,7 @@ JSValue native_srixSave(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (!filename) { return JS_NULL; }
 
     SRIXTool *srixReader = getSRIXReader();
+    if (!srixReader) return JS_ThrowOutOfMemory(ctx);
 
     // Save file
     String result = srixReader->save_file_headless(String(filename));
@@ -365,6 +380,7 @@ JSValue native_srixLoad(JSContext *ctx, JSValue *this_val, int argc, JSValue *ar
     if (!filename) { return JS_NULL; }
 
     SRIXTool *srixReader = getSRIXReader();
+    if (!srixReader) return JS_ThrowOutOfMemory(ctx);
 
     // Load file
     int result = srixReader->load_file_headless(String(filename));
@@ -465,6 +481,7 @@ JSValue native_srixWriteBlock(JSContext *ctx, JSValue *this_val, int argc, JSVal
 
     // Write block
     SRIXTool *srixReader = getSRIXReader();
+    if (!srixReader) return JS_ThrowOutOfMemory(ctx);
     int result = srixReader->write_single_block_headless((uint8_t)block_num, block_data);
 
     // Create return object

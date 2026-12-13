@@ -8,7 +8,7 @@
 // Plot band, derived from the panel so the graph never collides with the title
 // bar or the status line on any of the supported screens.
 static inline int rf_plot_top() { return BORDER_PAD_Y + 8 * FM + 2; }
-static inline int rf_plot_bot() { return tftHeight - 8 * FP - 8; }
+static inline int rf_plot_bot() { return tftHeight - max(8 * FP, AR_LINE_H) - 8; }
 // Side margins keep the graph clear of the rounded theme border at x = 5.
 static inline int rf_plot_left() { return 8; }
 static inline int rf_plot_width() { return tftWidth - 16; }
@@ -26,7 +26,7 @@ static void draw_rf_header(const String &title, const String &info) {
     tft.setTextSize(FP);
     tft.fillRect(rf_plot_left(), rf_plot_bot() + 2, rf_plot_width(), 8 * FP, bruceConfig.bgColor);
     tft.setTextColor(rf_label_color(), bruceConfig.bgColor);
-    tft.drawString(info, rf_plot_left(), rf_plot_bot() + 2, 1);
+    drawUiString(info, rf_plot_left(), rf_plot_bot() + 2, rf_plot_width());
 }
 
 static bool spectrum_rmt_rx_done_callback(
@@ -266,7 +266,7 @@ void rf_SquareWave() {
 
 PRINT:
     tft.drawPixel(0, 0, 0);
-    draw_rf_header("RF SquareWave", String(bruceConfigPins.rfFreq, 2) + " MHz  < > scroll");
+    draw_rf_header("RF SquareWave", arFormat("%.2f MHz  < > scroll", (double)bruceConfigPins.rfFreq));
     capture.clear(); // drop any stale capture (e.g. after a frequency change)
     scrollPx = totalPx = maxScroll = 0;
     render();
@@ -427,8 +427,8 @@ void rf_CC1101_rssi() {
                 float var = subghz_frequency_list[range_limits[bruceConfigPins.rfScanRange][0] + max_idx];
                 snprintf(buf, sizeof(buf), "%.2f", var);
                 tft.setTextColor(rf_label_color(), bruceConfig.bgColor);
-                tft.drawCentreString("Max=       ", tftWidth / 2, bot + 2, 1);
-                tft.drawCentreString("Max=" + String(buf), tftWidth / 2, bot + 2, 1);
+                tft.fillRect(tftWidth / 3, bot + 2, tftWidth / 3, AR_LINE_H, bruceConfig.bgColor);
+                drawUiString(arFormat("Max=%s", buf), tftWidth / 3, bot + 2, tftWidth / 3, 1);
             }
         }
         if (check(EscPress)) { break; }

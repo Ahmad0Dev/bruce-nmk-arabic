@@ -329,6 +329,16 @@ PN532::PN532(CONNECTION_TYPE connection_type) {
         );
 }
 
+PN532::~PN532() {
+    // Adafruit_PN532 does not destroy these owned adapters. Release them before
+    // our I2C lease ends; the shared TwoWire/SPI buses are not owned here.
+    // EMV may already have released and nulled both pointers during its shutdown.
+    delete nfc.i2c_dev;
+    nfc.i2c_dev = nullptr;
+    delete nfc.spi_dev;
+    nfc.spi_dev = nullptr;
+}
+
 bool PN532::begin() {
     // SPI mode never touches I2C (previously it still started i2c_bus, grabbing its pins).
     // The lease survives repeated begin() calls (e.g. Tag-O-Matic re-inits after an operation).

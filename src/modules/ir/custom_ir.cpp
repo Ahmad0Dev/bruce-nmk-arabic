@@ -20,7 +20,7 @@ static std::vector<IRCode *> codes;
 
 void resetCodesArray() {
     for (auto code : codes) { delete code; }
-    codes.clear();
+    std::vector<IRCode *>().swap(codes);
 }
 
 static std::vector<IRCode *> recent_ircodes;
@@ -617,6 +617,14 @@ void sendRawCommand(uint16_t frequency, String rawData, bool hideDefaultUI) {
         if (rawData[i] == ' ') dataBufferSize += 1;
     }
     uint16_t *dataBuffer = (uint16_t *)malloc((dataBufferSize) * sizeof(uint16_t));
+    if (dataBuffer == nullptr) {
+        digitalWrite(bruceConfigPins.irTx, LED_OFF);
+#ifdef USE_BOOST
+        hal_pmic_disable_otg();
+#endif
+        if (!hideDefaultUI) displayError("Out of memory", true);
+        return;
+    }
 
     uint16_t count = 0;
     // Parse raw data string

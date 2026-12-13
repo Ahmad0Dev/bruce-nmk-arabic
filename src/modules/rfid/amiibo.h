@@ -10,6 +10,7 @@
 #define __AMIIBO_H__
 #ifndef LITE_VERSION
 #include <amiibolink.h>
+#include "rfid_ble_session.h"
 
 class Amiibo {
 public:
@@ -40,7 +41,8 @@ public:
     bool connect();
 
 private:
-    Amiibolink amiibolink = Amiibolink(true);
+    RfidBleSession _bleSession;
+    Amiibolink amiibolink{true};
     AppMode currentMode;
     PrintableUID printableUID;
     String strDump = "";

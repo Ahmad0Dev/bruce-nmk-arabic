@@ -142,9 +142,10 @@ int choose(
     returnToMenu = false;
     return selected;
 }
-void view(const String &title, const String &text) {
-    ScrollableTextArea area(title);
-    area.fromString(text);
+void view(const String &title, const String &text, bool uiText = false) {
+    ScrollableTextArea area(arTrMsg(title));
+    if (uiText) area.fromUiString(text);
+    else area.fromString(text);
     area.show();
     delay(170);
 }
@@ -228,7 +229,7 @@ class ProtoPirate {
             rows.push_back(entry->name);
         }
         String subtitle = String(frequencies[frequencyIndex]) + "MHz " +
-                          (presetIndex < 0 ? "Auto" : labels[presetIndex]);
+                          (presetIndex < 0 ? arTr("Auto") : String(labels[presetIndex]));
         if (entry) subtitle = entry->name;
         rf_draw_capture_list(
             "ProtoPirate RX", subtitle,
@@ -260,7 +261,7 @@ class ProtoPirate {
         const uint32_t mask = entry.name == "Kia V1" ? 255U : 15U;
         int selected = 0;
         auto label = [&](uint32_t value) {
-            return String(value) + " (" + buttonName(entry, value) + ")";
+            return String(value) + " (" + arTr(buttonName(entry, value)) + ")";
         };
         for (;;) {
             drawCaptureBackground(&entry);
@@ -296,13 +297,13 @@ class ProtoPirate {
         };
         for (;;) {
             drawCaptureBackground(&entry);
-            String buttonLabel = "unavailable";
-            if (hasButton) buttonLabel = String(button) + " (" + buttonName(entry, button) + ")";
+            String buttonLabel = arTr("unavailable");
+            if (hasButton) buttonLabel = String(button) + " (" + arTr(buttonName(entry, button)) + ")";
             int action = choose(
-                entry.name + " / Emulate",
+                arFormat("%s / Emulate", entry.name.c_str()),
                 {"Back",
                  "Encode + transmit",
-                 "Next counter: " + (hasCounter ? String(next()) : String("unavailable")),
+                 "Next counter: " + (hasCounter ? String(next()) : arTr("unavailable")),
                  "Button: " + buttonLabel,
                  "Preview encoded waveform"},
                 0, MENU_TYPE_REGULAR
@@ -324,7 +325,7 @@ class ProtoPirate {
             if (action == 4) {
                 view(
                     "Encoder preview",
-                    String(encoded["pulses"].as<unsigned>()) + " durations\n" +
+                    arFormat("%u durations", encoded["pulses"].as<unsigned>()) + "\n" +
                         String(encoded["updated"] | "")
                 );
                 continue;
@@ -379,18 +380,19 @@ class ProtoPirate {
             displayError("No RAW durations", true);
             return;
         }
-        String text = "Durations: " + String(count) + "\nHIGH / LOW: " + String(high) + " / " + String(low) +
-                      "\nTotal: " + String((unsigned long)(total / 1000)) +
-                      " ms\nMin / max: " + String(smallest) + " / " + String(largest) +
-                      " us\nMean: " + String((unsigned long)(total / count)) +
-                      " us\n\nTiming groups (50 us):\n";
+        String text = arFormat("Durations: %u", count) + "\n" +
+                      arFormat("HIGH / LOW: %u / %u", high, low) + "\n" +
+                      arFormat("Total: %lu ms", (unsigned long)(total / 1000)) + "\n" +
+                      arFormat("Min / max: %d / %d us", smallest, largest) + "\n" +
+                      arFormat("Mean: %lu us", (unsigned long)(total / count)) + "\n\n" +
+                      arTr("Timing groups (50 us):") + "\n";
         std::vector<std::pair<int, unsigned>> groups(bins.begin(), bins.end());
         std::sort(groups.begin(), groups.end(), [](const auto &a, const auto &b) {
             return a.second > b.second;
         });
         for (size_t i = 0; i < groups.size() && i < 10; i++)
             text += String(groups[i].first) + " us: " + String(groups[i].second) + "\n";
-        view("Timing analyzer", text);
+        view("Timing analyzer", text, true);
     }
     void matching(const Entry &entry) {
         const String &data = entry.rawData().isEmpty() ? entry.data : entry.rawData();
@@ -463,20 +465,20 @@ class ProtoPirate {
         if (!response(rf_protocol_decode_json(input.c_str()), decoded, live)) {
             // Keep the waveform and actual error so a failed live decode can
             // still be inspected or saved from History after leaving Receive.
-            unknown = {"Capture decode failed", decoded["error"] | "Protocol engine failed", "", raw, false};
+            unknown = {arTr("Capture decode failed"), arTrMsg(decoded["error"] | "Protocol engine failed"), "", raw, false};
             return false;
         }
         auto frames = decoded["frames"].as<JsonArray>();
         if (frames.size() == 0) {
             unknown = {
-                "Unrecognized signal",
-                "No complete supported frame decoded. Check frequency/preset.",
+                arTr("Unrecognized signal"),
+                arTrMsg("No complete supported frame decoded. Check frequency/preset."),
                 "",
                 raw,
                 false
             };
             if (field(input, "Bruce_Buffer_Full") == "1")
-                unknown.text = "Capture buffer filled; waveform may be incomplete.";
+                unknown.text = arTrMsg("Capture buffer filled; waveform may be incomplete.");
             if (!live) {
                 remember(unknown);
                 result(unknown);
@@ -495,7 +497,7 @@ class ProtoPirate {
                 frame["encoder"] | false,
                 frame["fieldEditing"] | true
             };
-            if (largeFile) entry.text += "\nOriginal large RAW waveform remains in the source file.";
+            if (largeFile) entry.text += "\n" + arTrMsg("Original large RAW waveform remains in the source file.");
             if (bytes + entry.metadataBytes() > 200000) break;
             bytes += entry.metadataBytes();
             entries.push_back(entry);
@@ -576,8 +578,8 @@ class ProtoPirate {
             std::vector<String> rows;
             for (size_t i = 0; i < history.size(); ++i) rows.push_back(captureLabel(i));
             rf_draw_capture_list(
-                "ProtoPirate RX", String(frequencies[fi]) + "MHz " + labels[pi] + (scanning ? " Auto" : ""),
-                "Unmatched: " + String(misses) + (history.empty() ? "  SEL: settings" : "  SEL: signal"),
+                "ProtoPirate RX", String(frequencies[fi]) + "MHz " + labels[pi] + (scanning ? " " + arTr("Auto") : String()),
+                arFormat(history.empty() ? "Unmatched: %u  SEL: settings" : "Unmatched: %u  SEL: signal", (unsigned)misses),
                 rows, selected, scrollOffset, 12, &displayState
             );
             String raw = rfReceiveSignal(frequencies[fi], timeout, true, true, presets[pi], true, &receiveSession);
@@ -716,9 +718,11 @@ public:
                 JsonDocument catalogue;
                 if (!response(rf_protocol_catalog_json(), catalogue)) continue;
                 String text = "Shared Bruce beta + ProtoPirate protocols\nEmulation enabled by default\n\n";
-                for (JsonObject p : catalogue["protocols"].as<JsonArray>())
-                    text += String(p["name"] | "") + ((p["encoder"] | false) ? ": RX + encoder\n" : ": RX\n");
-                view("Protocol catalogue", text);
+                for (JsonObject p : catalogue["protocols"].as<JsonArray>()) {
+                    text += arFormat((p["encoder"] | false) ? "%s: receive + encode" : "%s: receive", p["name"] | "");
+                    text += "\n";
+                }
+                view("Protocol catalogue", text, true);
             } else
                 view(
                     "About / limitations",
@@ -726,7 +730,7 @@ public:
                     "Same codecs are used by RF Scan, file handling and the JS app.\n"
                     "Sending always requires confirmation. Encoding does not prove receiver acceptance.\n"
                     "Custom radio profiles, encrypted ProtoPirate keystores, model database, remote analyzer "
-                    "and brute-force recovery are not ported."
+                    "and brute-force recovery are not ported.", true
                 );
         }
         deinitRfModule();

@@ -572,7 +572,10 @@ rmt_channel_handle_t setup_rf_rx(bool radioReady) {
     rx_channel_cfg.flags.io_loop_back = false; // do not loop back output to input
 
     rmt_channel_handle_t rx_channel = NULL;
-    if (rmt_new_rx_channel(&rx_channel_cfg, &rx_channel) != ESP_OK) return nullptr;
+    if (rmt_new_rx_channel(&rx_channel_cfg, &rx_channel) != ESP_OK) {
+        if (!radioReady) deinitRfModule();
+        return nullptr;
+    }
     return rx_channel;
 }
 
