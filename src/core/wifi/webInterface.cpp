@@ -392,8 +392,10 @@ void serveWebUIFile(
 ) {
     AsyncWebServerResponse *response = nullptr;
     FS *fs = NULL;
-    if (setupSdCard()) {
-        if (SD.exists("/BruceWebUI/" + filename)) fs = &SD;
+    // SD probing may block for seconds when no card is present. Mount once
+    // before starting AsyncTCP; requests only inspect the mounted storage.
+    if (sdcardMounted && SD.exists("/BruceWebUI/" + filename)) {
+        fs = &SD;
     } else if (LittleFS.exists("/BruceWebUI/" + filename)) {
         fs = &LittleFS;
     }
@@ -816,6 +818,9 @@ void startWebUi(bool mode_ap) {
     if (!server) {
         // Clear this vector to free stack memory
         options.clear();
+
+        // Probe removable storage on the caller task, never in asset handlers.
+        setupSdCard();
 
         Serial.println("Configuring Webserver ...");
         if (psramFound()) server = (AsyncWebServer *)ps_malloc(sizeof(AsyncWebServer));

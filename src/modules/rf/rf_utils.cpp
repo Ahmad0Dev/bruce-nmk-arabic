@@ -262,7 +262,12 @@ bool initRfModule(String mode, float frequency) {
             ELECHOUSE_cc1101.setBeginEndLogic(true);
             initCC1101once(NULL);
         }
-        ELECHOUSE_cc1101.Init();
+        if (!ELECHOUSE_cc1101.Init()) {
+            cc1101_spi_ready = false;
+            displayError("CC1101 not found");
+            Serial.println("cc1101 initialization failed");
+            return false;
+        }
         if (ELECHOUSE_cc1101.getCC1101()) { // Check the CC1101 Spi connection.
             Serial.println("cc1101 Connection OK");
         } else {

@@ -64,7 +64,13 @@ uint32_t settingsCallback(cmd *c) {
         } else {
             output = name + " = ";
             if (secretSetting(name)) output += "[redacted]";
-            else serializeJson(settings[name], output);
+            else {
+                // ArduinoJson 7 clears String destinations before serializing.
+                // Keep the CLI field prefix outside that destination.
+                String encoded;
+                serializeJson(settings[name], encoded);
+                output += encoded;
+            }
         }
         serialDevice->println(output);
         return true;
