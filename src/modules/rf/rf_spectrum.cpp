@@ -133,7 +133,7 @@ void rf_spectrum() {
             draw_tf_spectrum_grid();
             // Draw waveform based on signal strength
             for (size_t i = 0; i < rx_size; i++) {
-                int lineX = rf_plot_left() + map(i, 0, rx_size - 1, 0, rf_plot_width() - 1);
+                int lineX = rf_plot_left() + map(i, 0, rx_size > 1 ? rx_size - 1 : 1, 0, rf_plot_width() - 1);
                 draw_rf_pulse(lineX, rx_items[i].duration0 + rx_items[i].duration1);
             }
 
