@@ -596,7 +596,7 @@ bool wire_la_sump_stream(
     // match are skipped.
     const double tps = (double)resolutionHz / rate; // ticks per sample
     uint8_t chunk[256];
-    uint8_t chunkLen = 0;
+    size_t chunkLen = 0;
     bool started = trigMask == 0;
 
     struct ChanWalk {
