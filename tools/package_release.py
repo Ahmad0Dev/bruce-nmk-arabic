@@ -148,7 +148,29 @@ def package(root: Path, build: Path, output: Path | None = None) -> Path:
         "image_checks": app,
         "hardware_tested_by_packager": False,
     }
-    readme = f"""# {version} — T-Embed CC1101 application
+    readme = f"""# {version} — تطبيق T-Embed CC1101
+
+تحتوي الحزمة على **التطبيق فقط** لجهاز LILYGO T-Embed CC1101 / ESP32-S3.
+اكتب `{filename}` عند **0x10000**. لا تكتبه عند 0x0 ولا تستخدم المسح الكامل.
+تحدّث الحزمة جهازًا يتضمن مسبقًا محمّل إقلاع متوافقًا وجدول أقسام يطابق
+`{partition_csv.name}`؛ ليست صورة تثبيت أولي كاملة.
+لا تثبت ملفات ثيم NMK ولا تستبدل إعدادات الجهاز الحالية.
+احفظ نسخة احتياطية وتحقق من جدول أقسام الجهاز قبل التحديث.
+
+تحقق من `SHA256SUMS.txt` قبل التفليش، واستبدل PORT بمنفذ الجهاز:
+
+```sh
+python -m esptool --chip esp32s3 --port PORT write-flash 0x10000 {filename}
+```
+
+معرّف المصدر: `{commit}`. حجم التطبيق: {len(data):,} بايت من {configured['size']:,} بايت.
+نجح التحقق من المجموع الاختباري وبصمة صورة التطبيق. عملية التغليف لا تشغّل
+أدوات الجهاز ولا تثبت توافق الملحقات. راجع ملاحظات الإصدار والمشكلات المعروفة
+في مستودع المشروع.
+
+---
+
+# {version} — T-Embed CC1101 application
 
 This package contains **only the application** for LILYGO T-Embed CC1101 / ESP32-S3.
 Write `{filename}` at **0x10000**. Do not write it at 0x0 and do not use erase-all.
@@ -167,13 +189,6 @@ Source commit: `{commit}`. App: {len(data):,} bytes of {configured['size']:,} by
 Image checksum and validation hash passed. Packaging does not run any device tools
 or prove hardware compatibility. See the repository's release notes and known issues.
 
-## عربي
-
-هذا **ملف التطبيق فقط** لجهاز LILYGO T-Embed CC1101. عنوان التفليش **0x10000**؛
-لا تكتبه عند 0x0 ولا تستخدم المسح الكامل. يلزم وجود محمّل إقلاع وجدول أقسام
-متوافقين مسبقًا. لا تتضمن الحزمة تثبيت ملفات الثيم أو استبدال إعدادات الجهاز.
-احفظ نسخة احتياطية وتحقق من جدول الأقسام والبصمة قبل التحديث. نجاح التغليف
-والتحقق من سلامة الصورة لا يعني اختبار جميع الأدوات على الجهاز.
 """
     output.mkdir(parents=True)
     (output / filename).write_bytes(data)

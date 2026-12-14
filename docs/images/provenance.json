@@ -1,0 +1,209 @@
+{
+  "title": "إعادة رسم محلية لسجل USB — ليست لقطة LCD أو لقطة متصفح",
+  "rendering": "offline reconstruction of USB drawing log",
+  "capture_label": "screens-after-06",
+  "firmware": "NMK-Arabic-5.1-repair4",
+  "physical_lcd_photo": false,
+  "physical_framebuffer": false,
+  "browser_screenshot": false,
+  "pixel_exact_claim": false,
+  "script": "render_saved_logs.py",
+  "script_sha256": "84957f3d1c91f12a2184c8c326a53b278166d3f26e04098458646595677f6279",
+  "parser_helper_sha256": "d0b879c6abf102a6f03af004f4df4320766e71752c0b25544195501735e7320a",
+  "capture_metadata_sha256": "9b9393068895115ee0afde62c99729a3e28e712a520ea3ff5a00b32fae4f4bbe",
+  "pillow_version": "12.3.0",
+  "raqm_version": null,
+  "native_arabic_helper": {
+    "backend": "actual embedded Arabic engine and bitmap glyphs",
+    "engine_sources": {
+      "arabic.cpp": "7b819a4ce709cb7618e1309386fbddf77f21f7016912904449a9a64734fb3ae4",
+      "arabic.h": "daeae7c685cb5827ea01ce42625f61d2f9fec0d6890cd187b4247ecc421b3336",
+      "arabic_font_S.inc": "4d19eb4b4c3f52aa7be51650733211da2e2bd44e168ee7b7ff607ecce7f3e537",
+      "arabic_font_B.inc": "df4afd7a42d7fbf17d7243d7bcbd67c5fe4d1d17250e681efe3c32d51bfae202",
+      "arabic_tr.h": "0556320d6b9e111aeb0db834166548276cc37d8947eb15e8378dbc7e8278dbd3",
+      "display.cpp": "9417f7bd7a48acca53f100648f354c916f47c4faf30370f9666e8bd625dfc3f1"
+    },
+    "layout_source": "src/core/display.cpp: arDrawLine",
+    "layout_start_byte": 4377,
+    "layout_end_byte_exclusive": 5183,
+    "layout_sha256": "c36cbe940a7de4a9fa21aa77799a0e2d33f1db31b35ac4dd926a8a36cd78b079",
+    "layout_copied_verbatim": true,
+    "helper_source_sha256": "e119b626d1215178b33214937261084903c978bf3439581b8e6ad24546e6d613",
+    "helper_executable_sha256": "6eae79c8b3e8d028dbaafba8757f2a99a06f8343614f761b00d1de171c428e93",
+    "helper_source_fingerprint": "bbca56e17b3185947a547275db2f23a781b959a574d6a641714419d86fbff556"
+  },
+  "arabic_font": {
+    "path": "nmk-arabic/fonts/IBMPlexSansArabic-Medium.ttf",
+    "sha256": "b8363ab9f733dfa4f8e96b8b2102c24b5cf4110fb96d1d3d9a9412f6fb49cf74"
+  },
+  "latin_font": {
+    "filename": "consola.ttf",
+    "sha256": "cf00b507b3286870cc5064ebd0633c303f70b491a4af25eec2d32df413db0179"
+  },
+  "font_policy": "Actual embedded Arabic glyphs, shaping, clipping and alignment through a native helper because RAQM is unavailable. Local monospace for legacy text is approximate; this is not exact WebUI output or an LCD capture.",
+  "geometry_policy": "Recorded positions, dimensions and RGB565 colors; Pillow primitive rasterization. No scaling, supersampling, cosmetic retouching or invented missing UI.",
+  "partial_log_policy": "Unpainted pixels stay transparent when a drawing log has no full-screen fill.",
+  "unsupported_operations": "Fail instead of synthesizing output",
+  "pages": {
+    "main": {
+      "width": 320,
+      "height": 170,
+      "bytes": 2800,
+      "sha256": "7238c5dec55a69916de4f84cea655a9d3dda12cb9cac43a347175f59035648e5",
+      "operations": {
+        "99": 1,
+        "0": 1,
+        "2": 65,
+        "15": 2,
+        "3": 3,
+        "4": 4,
+        "11": 28,
+        "17": 2,
+        "6": 17,
+        "12": 21,
+        "22": 10,
+        "13": 13,
+        "8": 2,
+        "1": 6,
+        "14": 2,
+        "5": 2,
+        "9": 1,
+        "7": 4
+      },
+      "has_full_screen_fill": true,
+      "image_paths": [],
+      "title": "القائمة الرئيسية",
+      "rendering": "offline reconstruction of USB drawing log",
+      "input_file": "screens-after-06-main.displaylog",
+      "output_file": "main-usb-drawing-reconstruction.png",
+      "output_sha256": "349f1731d2caa605bec33a7e33b5fb64dd8a145204e48be3977515e9517a367e",
+      "physical_framebuffer": false
+    },
+    "ble": {
+      "width": 320,
+      "height": 170,
+      "bytes": 795,
+      "sha256": "e36bf172f6b6c61c58ff5cd5502adb5fccc699b46e08c301897f26eb9c9903a3",
+      "operations": {
+        "99": 1,
+        "0": 1,
+        "2": 15,
+        "15": 2,
+        "3": 1,
+        "4": 2,
+        "11": 22,
+        "17": 2,
+        "22": 4,
+        "21": 1
+      },
+      "has_full_screen_fill": true,
+      "image_paths": [],
+      "title": "قائمة البلوتوث",
+      "rendering": "offline reconstruction of USB drawing log",
+      "input_file": "screens-after-06-ble-menu.displaylog",
+      "output_file": "ble-usb-drawing-reconstruction.png",
+      "output_sha256": "2472801b9116f2dad958d43cd3c5b7fc7c439a061d53cab724bc97275b1526f6",
+      "physical_framebuffer": false
+    },
+    "settings": {
+      "width": 320,
+      "height": 170,
+      "bytes": 807,
+      "sha256": "49216b321ca7b42156362aef3bc6625f356758a8f661d4b885f3d1b1fec5ef90",
+      "operations": {
+        "99": 1,
+        "0": 1,
+        "2": 15,
+        "15": 2,
+        "3": 1,
+        "4": 2,
+        "11": 22,
+        "17": 2,
+        "22": 4,
+        "21": 1
+      },
+      "has_full_screen_fill": true,
+      "image_paths": [],
+      "title": "الإعدادات",
+      "rendering": "offline reconstruction of USB drawing log",
+      "input_file": "screens-after-06-settings.displaylog",
+      "output_file": "settings-usb-drawing-reconstruction.png",
+      "output_sha256": "ea27f71c62df77bb2fd387f96975d19b708a97e17aefac3ce4773c7037ba5e39",
+      "physical_framebuffer": false
+    }
+  },
+  "theme_assets": [
+    {
+      "file": "sd_files/themes/NMK-Neon/boot.png",
+      "sha256": "cc1680b668330c5a0dbd4fcd419100d0570bc538baedc7e6a0c7520ef0cc01f1"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/ble.png",
+      "sha256": "ee7d5b5decc80b2799d8f7288a17466621281b31dcd4cccbc4bc54c9e747f056"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/clock.png",
+      "sha256": "9860708148d16f4b086efbbd295a6b003649f2f32ea49e6197f46b808e60635c"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/config.png",
+      "sha256": "e48327a05d72fe1555edc036ac3c2a01cf2fb0d76cfbb9960fc19771d0bc80a1"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/connect.png",
+      "sha256": "3ba16920712780713d42929ebf0f9ce33f2bd5845f59fbad63f9afb7477f0ce0"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/ethernet.png",
+      "sha256": "6848074d3e65d272b48dad496271a0add0a2ce0c65d772773284ec63cc3868d8"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/files.png",
+      "sha256": "8f87a4480b900f37852ca5235861b1ae33efdef22882451023a9d9cf4d4b8545"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/fm.png",
+      "sha256": "dd9ae26dce6dd0a295aaa13c56bfd3e017055c47d457505a9786b835a887b052"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/gps.png",
+      "sha256": "d70092f6505c525a14de1c69b8d64263b64ef46656f612ed987e348b75d53ac3"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/interpreter.png",
+      "sha256": "c6cd0715211818f333de2192ed97ab779927f69698d154a3d24414f357f71c97"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/ir.png",
+      "sha256": "bb217a9c8a6d750f090770748ae7a85fe815e47306ea5401b8e7a87d13b559af"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/lora.png",
+      "sha256": "fa88f593477cb4f139f1614409092e569eeb4dfe394961467fcd25e6007ff0a5"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/nrf.png",
+      "sha256": "f3ce43c83f309f1235ae217e30e5166561d55b530238803989566377e4f15feb"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/others.png",
+      "sha256": "74b53b591bbe3b49bc40534e115aeec28aee790a20e3d60ab5331fda4d32de09"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/rf.png",
+      "sha256": "91e7aa00498dbf3a63ce6968c678b59dcfb81ccf666d5758a6a4b4871ed89d45"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/rfid.png",
+      "sha256": "7e39ef2d2245da6c3149877a9d7c2f51bccc0307df4a1694bdde43f0d5c8b4d3"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/wifi.png",
+      "sha256": "6d1ed90b2651b7f7f7bf5b04d49e15721c02f9db5567c6bb81c6eff3e1b33464"
+    },
+    {
+      "file": "sd_files/themes/NMK-Neon/icons/wire.png",
+      "sha256": "e39790eb10579e1928bf86e11d31dc8b4c07fc386c1ea4e13c5b7d6d3331723c"
+    }
+  ]
+}

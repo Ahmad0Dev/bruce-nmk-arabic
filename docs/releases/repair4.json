@@ -1,0 +1,195 @@
+{
+  "version": "NMK-Arabic-5.1-repair4",
+  "date": "2026-12-14",
+  "source_commit": "dc482298adb5b7cbae9b42bfb37d35d036beded6",
+  "artifact": "NMK-Arabic-5.1-repair4-lilygo-t-embed-cc1101-app.bin",
+  "sha256": "3c465a1e0c1bbf0c620eec06614ab58f24939fa97f5f9318b6584cae4a4f5487",
+  "app_only": true,
+  "flash_offset": "0x10000",
+  "app_bytes": 4526352,
+  "app_partition_bytes": 4653056,
+  "spare_bytes": 126704,
+  "build_passed": true,
+  "build_source_unchanged": true,
+  "exact_flash_readback": true,
+  "outside_app_unchanged": true,
+  "basic_device_readiness": true,
+  "arabic_enabled": true,
+  "nmk_theme_selected": true,
+  "sd_capacity_bytes": {
+    "Total": 31902400512,
+    "Used": 131072,
+    "Free": 31902269440
+  },
+  "menu_memory_native_tests": {
+    "asan": true,
+    "candidate_checks": 33595,
+    "candidate_failures": 0,
+    "cases": [
+      {
+        "name": "ble_entry",
+        "checks": 19441,
+        "failures": 0,
+        "expected_regression": false
+      },
+      {
+        "name": "remote_scope",
+        "checks": 14154,
+        "failures": 0,
+        "expected_regression": false
+      },
+      {
+        "name": "restore_spam_menu_retention",
+        "checks": 19441,
+        "failures": 5640,
+        "expected_regression": true
+      },
+      {
+        "name": "restore_suite_menu_retention",
+        "checks": 19441,
+        "failures": 11280,
+        "expected_regression": true
+      },
+      {
+        "name": "restore_remote_snapshot_retention",
+        "checks": 13956,
+        "failures": 41,
+        "expected_regression": true
+      }
+    ],
+    "provenance": {
+      "source_sha256": {
+        "src/modules/ble/ble_spam.cpp": "0e3c90c57970b5a24f4d04a4f01dd1ad710af9a19e237ca22fba11f85369f6e2",
+        "src/modules/ble/BLE_Suite.cpp": "9e2219cc88beeac733080254250d9709780038e5e32157ca6be1c7b36ec3137c",
+        "src/core/display.cpp": "9417f7bd7a48acca53f100648f354c916f47c4faf30370f9666e8bd625dfc3f1",
+        "src/core/utils.cpp": "18e9953f8c4f9612c0e99102af421f5479b3dedfaf0642cba616ddd3dbb7223f",
+        "src/core/utils.h": "ac02db3ce9dc8d414c6803a755e8cdcd8196d4911bd183577ac30ec08d2ed303",
+        "include/globals.h": "91f59029ba5811d567e23fc0cc1a795d6665e8f8f13b70b513540d16ebd29fe5"
+      },
+      "extracted_sha256": {
+        "option.inc": "393a265708b1f2949844b233325275bfe740a31ea70c4f627cfef1053dd67666",
+        "dispatch.inc": "e8876fdead287904dbdfbc404cfb4a7a4453da518e6f954bb20091ee135a6b28",
+        "entries.inc": "23525c4f58d6e24a1c2c207020cacb8a4040467d9f43f7b1e5dc52763792be4e",
+        "old-spam.inc": "f77050970f981c48dc44105ea916b8485f4fc47582c2c3d12065fcdf705f4c01",
+        "old-suite.inc": "71ce364ecc687ea97c82d1475769ce79c1f374f70d2f7c251e30322a3b74159a",
+        "scope.h": "9427d486ddbc092443bf623396140b745e54177d0de4c354365e5eec1af2310a",
+        "candidate.inc": "3fb7e64a2bdbc61a1a7560dc063ca29cf94afb35e595ecf8244bbbaed11179db",
+        "baseline.inc": "50a7b80fbadd3e4c9ad71dc6585094f4ba38a230568431b92c37b52c316406cf"
+      },
+      "fixture_sha256": {
+        "ble_entry.cpp": "467183b0db6625da7d0049343ba9a1f984c69bfa9b3a1cc311b6426b7c4dac0a",
+        "remote_scope.cpp": "5587d098ed1cd00763647de47b3c2285d65bd586e40f69e6caa1f7da7af2feac"
+      }
+    }
+  },
+  "packaging_tests": {
+    "passed": true,
+    "tests": 12,
+    "failures": 0,
+    "test_source_sha256": "15f8673bf0c4827b78868ad56ea2072b1ebab9de67ffe482d56b78b1650b4e12",
+    "packager_source_sha256": "f2c19f86c6f66886d41c74e6d960728f52dab649c1954c3eb6fbab21c77c147d"
+  },
+  "controller_cycles": {
+    "count": 3,
+    "entry": [
+      {
+        "Total heap": 276923,
+        "Free heap": 141051,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 141051,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 141051,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      }
+    ],
+    "active": [
+      {
+        "Total heap": 276923,
+        "Free heap": 100575,
+        "Largest DMA block": 31732,
+        "BLE controller state": 2,
+        "BLE host initialized": 1,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8358660
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 100575,
+        "Largest DMA block": 31732,
+        "BLE controller state": 2,
+        "BLE host initialized": 1,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8358660
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 100575,
+        "Largest DMA block": 31732,
+        "BLE controller state": 2,
+        "BLE host initialized": 1,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8358660
+      }
+    ],
+    "stopped": [
+      {
+        "Total heap": 276923,
+        "Free heap": 139707,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 139707,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      },
+      {
+        "Total heap": 276923,
+        "Free heap": 139707,
+        "Largest DMA block": 57332,
+        "BLE controller state": 0,
+        "BLE host initialized": 0,
+        "Total PSRAM": 8388608,
+        "Free PSRAM": 8375036
+      }
+    ],
+    "scan_advertise_connect_requested": false
+  },
+  "memory_after_screen_capture_stopped": {
+    "Total heap": 276923,
+    "Free heap": 139707,
+    "Largest DMA block": 57332,
+    "BLE controller state": 0,
+    "BLE host initialized": 0,
+    "Total PSRAM": 8388608,
+    "Free PSRAM": 8375036
+  },
+  "all_tools_hardware_tested": false,
+  "github_actions_executed": false,
+  "screenshots_are_offline_drawing_log_reconstructions": true
+}
