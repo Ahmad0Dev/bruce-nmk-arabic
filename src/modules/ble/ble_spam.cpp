@@ -2416,4 +2416,10 @@ static void bleSpamMenuUi() {
     }
 }
 
-void spamMenu() { bleSpamMenuUi(); }
+void spamMenu() {
+    // This custom UI does not reuse the launching menu. Release its labels,
+    // callbacks and capacity before a later cold BLE allocation needs DMA RAM.
+    // loopOptions keeps the selected callback alive until this call returns.
+    std::vector<Option>().swap(options);
+    bleSpamMenuUi();
+}

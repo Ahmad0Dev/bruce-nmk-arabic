@@ -4812,6 +4812,9 @@ void showWelcomeScreen() {
 //=============================================================================
 
 void BleSuiteMenu() {
+    // The suite renders its own local lists and does not use the launching menu.
+    // Release that obsolete allocation before initializing the BLE controller.
+    std::vector<Option>().swap(options);
     // FIX: Init BLE stack ONCE when entering the suite
     BLEStateManager::initBLE("Bruce-BLESuite", ESP_PWR_LVL_P9);
 

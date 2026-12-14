@@ -1,0 +1,466 @@
+{
+  "format_version": 1,
+  "target": "lilygo-t-embed-cc1101",
+  "recorded_date": "2026-12-14",
+  "resolution": "Installed sources retained without fetching or upgrading dependencies",
+  "platformio_core": "6.1.19",
+  "platform": {
+    "name": "espressif32",
+    "version": "55.03.39",
+    "url": "https://github.com/pioarduino/platform-espressif32/releases/download/55.03.39/platform-espressif32.zip"
+  },
+  "frameworks": [
+    {
+      "name": "framework-arduinoespressif32",
+      "version": "3.3.9",
+      "url": "https://github.com/espressif/arduino-esp32/releases/download/3.3.9/esp32-core-3.3.9.tar.xz"
+    },
+    {
+      "name": "framework-arduinoespressif32-libs",
+      "installed_version": "5.5.4+sha.735507283d",
+      "url": "https://github.com/bmorcelli/esp32-arduino-lib-builder/releases/download/builds/main_esp32-arduino-libs-20260826-181233.tar.gz"
+    }
+  ],
+  "libraries": [
+    {
+      "name": "Adafruit Si4713 Library",
+      "kind": "platformio-registry",
+      "owner": "adafruit",
+      "version": "1.2.3",
+      "url": "https://registry.platformio.org/libraries/adafruit/Adafruit%20Si4713%20Library"
+    },
+    {
+      "name": "AnimatedGIF",
+      "kind": "platformio-registry",
+      "owner": "bitbank2",
+      "version": "2.2.3",
+      "url": "https://registry.platformio.org/libraries/bitbank2/AnimatedGIF"
+    },
+    {
+      "name": "ArduinoJson",
+      "kind": "platformio-registry",
+      "owner": "bblanchon",
+      "version": "7.4.3",
+      "url": "https://registry.platformio.org/libraries/bblanchon/ArduinoJson"
+    },
+    {
+      "name": "AsyncTCP",
+      "kind": "platformio-registry",
+      "owner": "esp32async",
+      "version": "3.6.1",
+      "url": "https://registry.platformio.org/libraries/esp32async/AsyncTCP"
+    },
+    {
+      "name": "BER-TLV",
+      "kind": "git",
+      "url": "https://github.com/huckor/BER-TLV.git",
+      "base_commit": "bd61b70eaa360779605b10f0641bcf01d00bee76"
+    },
+    {
+      "name": "ESP Amiibolink",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/ESP-Amiibolink",
+      "base_commit": "fc2641220476feb10368f110002a1368d5c3556d"
+    },
+    {
+      "name": "ESP Chameleon Ultra",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/ESP-ChameleonUltra",
+      "base_commit": "f66f3547595c9542c6b4fff54f4486fcbe1a6101"
+    },
+    {
+      "name": "ESP PN32BLE",
+      "kind": "git",
+      "url": "https://github.com/whywilson/ESP-PN532BLE",
+      "base_commit": "542f121cdcb6aa7389428a79385bb8a4b75848fa"
+    },
+    {
+      "name": "ESP PN532 UART",
+      "kind": "git",
+      "url": "https://github.com/whywilson/ESP-PN532-UART",
+      "base_commit": "879e5861e4c4b5ad18ad66aeb62f9c5f0b14590f"
+    },
+    {
+      "name": "ESP PN532Killer",
+      "kind": "git",
+      "url": "https://github.com/whywilson/ESP-PN532Killer",
+      "base_commit": "71bf1104ebf76c395436663cd516acb99754c354"
+    },
+    {
+      "name": "ESP32-PSRamFS",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/ESP32-PsRamFS",
+      "base_commit": "5ace2e66c10d5647f10f48b22a79d9b12a73db7b"
+    },
+    {
+      "name": "ESP32Time",
+      "kind": "platformio-registry",
+      "owner": "fbiego",
+      "version": "2.0.6",
+      "url": "https://registry.platformio.org/libraries/fbiego/ESP32Time"
+    },
+    {
+      "name": "ESP8266Audio",
+      "kind": "platformio-registry",
+      "owner": "earlephilhower",
+      "version": "2.4.3",
+      "url": "https://registry.platformio.org/libraries/earlephilhower/ESP8266Audio"
+    },
+    {
+      "name": "ESP8266SAM",
+      "kind": "platformio-registry",
+      "owner": "earlephilhower",
+      "version": "1.1.0",
+      "url": "https://registry.platformio.org/libraries/earlephilhower/ESP8266SAM"
+    },
+    {
+      "name": "ESPAsyncWebServer",
+      "kind": "platformio-registry",
+      "owner": "esp32async",
+      "version": "3.12.1",
+      "url": "https://registry.platformio.org/libraries/esp32async/ESPAsyncWebServer"
+    },
+    {
+      "name": "FastLED",
+      "kind": "platformio-registry",
+      "owner": "fastled",
+      "version": "3.10.3",
+      "url": "https://registry.platformio.org/libraries/fastled/FastLED"
+    },
+    {
+      "name": "FFT",
+      "kind": "platformio-registry",
+      "owner": "tinyu-zhao",
+      "version": "0.0.1",
+      "url": "https://registry.platformio.org/libraries/tinyu-zhao/FFT"
+    },
+    {
+      "name": "IRremoteESP8266",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/IRremoteESP8266",
+      "base_commit": "22cd38c653c4bdc61c1e7dad18affe58e5915177"
+    },
+    {
+      "name": "JPEGDecoder",
+      "kind": "platformio-registry",
+      "owner": "bodmer",
+      "version": "2.0.0",
+      "url": "https://registry.platformio.org/libraries/bodmer/JPEGDecoder"
+    },
+    {
+      "name": "LibSSH-ESP32",
+      "kind": "platformio-registry",
+      "owner": "ewpa",
+      "version": "5.10.0",
+      "url": "https://registry.platformio.org/libraries/ewpa/LibSSH-ESP32"
+    },
+    {
+      "name": "mquickjs",
+      "kind": "git",
+      "url": "https://github.com/BruceDevices/mquickjs",
+      "base_commit": "169b5ea7723bf43d7be9631a14f9c2a1ed8c69e1"
+    },
+    {
+      "name": "NFC-RFAL-fork",
+      "kind": "git",
+      "url": "https://github.com/lewisxhe/NFC-RFAL-fork",
+      "base_commit": "7bde4587ea44c36c178a43d083d7a7345c1e4cfe"
+    },
+    {
+      "name": "NimBLE-Arduino",
+      "kind": "platformio-registry",
+      "owner": "h2zero",
+      "version": "2.5.1",
+      "url": "https://registry.platformio.org/libraries/h2zero/NimBLE-Arduino"
+    },
+    {
+      "name": "NTPClient",
+      "kind": "platformio-registry",
+      "owner": "arduino-libraries",
+      "version": "3.2.1",
+      "url": "https://registry.platformio.org/libraries/arduino-libraries/NTPClient"
+    },
+    {
+      "name": "OneWire",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/OneWire",
+      "base_commit": "42e045e0f8c6a4dd8bfb8917f58c5b38585f6b1e"
+    },
+    {
+      "name": "PNGdec",
+      "kind": "platformio-registry",
+      "owner": "bitbank2",
+      "version": "1.1.6",
+      "url": "https://registry.platformio.org/libraries/bitbank2/PNGdec"
+    },
+    {
+      "name": "RadioLib",
+      "kind": "platformio-registry",
+      "owner": "jgromes",
+      "version": "7.8.1",
+      "url": "https://registry.platformio.org/libraries/jgromes/RadioLib"
+    },
+    {
+      "name": "RF24",
+      "kind": "platformio-registry",
+      "owner": "nrf24",
+      "version": "1.4.11",
+      "url": "https://registry.platformio.org/libraries/nrf24/RF24"
+    },
+    {
+      "name": "RFID_MFRC522v2",
+      "kind": "git",
+      "url": "https://github.com/rennancockles/Arduino_MFRC522v2.git",
+      "base_commit": "a6977dfa0ccfb85318d72e74f09a096fbdbc7680"
+    },
+    {
+      "name": "SimpleCLI",
+      "kind": "git",
+      "url": "https://github.com/rennancockles/SimpleCLI",
+      "base_commit": "b23d377935c80cc5a9214bcf24e1f1cf68debc6a"
+    },
+    {
+      "name": "SmartRC-CC1101-Driver-Lib",
+      "kind": "git",
+      "url": "https://github.com/bmorcelli/SmartRC-CC1101-Driver-Lib/",
+      "base_commit": "7bba5217dc0632f718a3278dc27e401016741a95"
+    },
+    {
+      "name": "ST25R3916-fork",
+      "kind": "git",
+      "url": "https://github.com/lewisxhe/ST25R3916-fork",
+      "base_commit": "0c8e00f49d12881d1cff6d6f0879b90ce7ed4033"
+    },
+    {
+      "name": "Time",
+      "kind": "platformio-registry",
+      "owner": "paulstoffregen",
+      "version": "1.6.1",
+      "url": "https://registry.platformio.org/libraries/paulstoffregen/Time"
+    },
+    {
+      "name": "TinyGPSPlus",
+      "kind": "platformio-registry",
+      "owner": "mikalhart",
+      "version": "1.1.0",
+      "url": "https://registry.platformio.org/libraries/mikalhart/TinyGPSPlus"
+    },
+    {
+      "name": "WireGuard-ESP32",
+      "kind": "git",
+      "url": "https://github.com/sayacom/WireGuard-ESP32-Arduino",
+      "base_commit": "90aa6b43965c9718d62e59ddd709f856722f8e0b"
+    }
+  ],
+  "framework_bundled": [
+    {
+      "name": "FFat",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "Wire",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "WiFi",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "HTTPClient",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "LittleFS",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "Preferences",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "NetworkClientSecure",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "SPI",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "Ethernet",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "Networking",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "FS",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "DNSServer",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "ESPmDNS",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    },
+    {
+      "name": "SPIFFS",
+      "version": "3.3.9",
+      "source": "framework-arduinoespressif32"
+    }
+  ],
+  "vendored": [
+    {
+      "name": "Adafruit-BusIO",
+      "source": "lib/Adafruit-BusIO",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "Adafruit-PN532",
+      "source": "lib/Adafruit-PN532",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "Bad_Usb_Lib",
+      "source": "lib/Bad_Usb_Lib",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "BruceWifite",
+      "source": "lib/BruceWifite",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "CYD-touch",
+      "source": "lib/CYD-touch",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "DisplayDrivers",
+      "source": "lib/DisplayDrivers",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "ESP32_Button",
+      "source": "lib/ESP32_Button",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "HAL",
+      "source": "lib/HAL",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "mquickjs_headers",
+      "source": "lib/mquickjs_headers",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "PN532_SRIX",
+      "source": "lib/PN532_SRIX",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "RotaryEncoder",
+      "source": "lib/RotaryEncoder",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "RTC",
+      "source": "lib/RTC",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "SensorLib",
+      "source": "lib/SensorLib",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "TFT_eSPI",
+      "source": "lib/TFT_eSPI",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "TFT_eSPI_QRcode",
+      "source": "lib/TFT_eSPI_QRcode",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "utility",
+      "source": "lib/utility",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    },
+    {
+      "name": "XPowersLib",
+      "source": "lib/XPowersLib",
+      "revision": "Tracked by this repository; included in the corresponding source archive"
+    }
+  ],
+  "patches": [
+    {
+      "script": "repair_dependencies.py",
+      "inputs": [
+        "repair_rfid_lifecycle.py",
+        "repair_rfid_lifecycle.json"
+      ],
+      "affects": [
+        "SmartRC-CC1101-Driver-Lib",
+        "ESP Chameleon Ultra",
+        "ESP Amiibolink",
+        "ESP PN32BLE",
+        "ESP PN532 UART",
+        "BER-TLV"
+      ],
+      "purpose": "Reapply checked dependency repairs to the pinned base sources"
+    },
+    {
+      "script": "patch_library_conflicts.py",
+      "affects": [
+        "ESP8266SAM",
+        "JPEGDecoder",
+        "ESP Amiibolink",
+        "ESP Chameleon Ultra",
+        "ESP PN32BLE",
+        "ST25R3916-fork",
+        "NFC-RFAL-fork"
+      ],
+      "purpose": "Apply the existing library compatibility and NFC patches"
+    },
+    {
+      "script": "patch.py",
+      "affects": [
+        "framework-arduinoespressif32-libs"
+      ],
+      "purpose": "Apply existing firmware framework patch and generate embedded web resources"
+    },
+    {
+      "script": "gen_mqjs_headers.py",
+      "affects": [
+        "mquickjs"
+      ],
+      "purpose": "Generate target headers using the pinned interpreter source"
+    }
+  ],
+  "notes": [
+    "The env lib_deps list pins all 35 installed external libraries: 16 Git commits and 19 registry versions. AsyncTCP is pinned explicitly although originally transitive.",
+    "The full env is inherited by other boards; no separate env_light or env_4mb dependency list was changed. Other boards are not accepted by this target-specific record.",
+    "Library commit IDs identify base sources before the checked build-time patches. Patched dependency content was not replaced while creating this record.",
+    "FFat and the other bundled libraries follow Arduino core 3.3.9. Vendored libraries and generated headers are part of this source repository.",
+    "This record identifies dependency sources; fresh Linux CI installation and complete hardware validation remain separate acceptance steps."
+  ]
+}

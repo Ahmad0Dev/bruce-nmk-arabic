@@ -15,6 +15,8 @@ public:
     RemoteMenuScope &operator=(const RemoteMenuScope &) = delete;
     void updateIndex(int index);
     int takeSelection();
+    // Terminal: detach readers and release the snapshot before invoking a tool.
+    // Repeated calls are safe; this scope is never resumed after suspension.
     void suspend();
 
 private:

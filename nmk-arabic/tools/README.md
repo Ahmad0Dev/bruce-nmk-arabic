@@ -1,33 +1,57 @@
 # أدوات التعريب
 
-نسخة الإصلاح 13 ديسمبر 2026: ملفات `src/core` هي المرجع الحالي. جرى تحديث نسخة المحرك في
-`nmk-arabic/src_core` معها. أداة تطبيق رقعة 1.17 القديمة معطلة صراحة لأنها تعيد مخازن RAM وواجهة lookup
-القديمة؛ نقل التعريب إلى إصدار Bruce آخر يحتاج مراجعة التغييرات الحالية. مولدا القاموس والخط مدعومان.
-اختبارات الإصلاح في المجلد المجاور للمشروع `../ui-evidence`، ولا تتصل بالجهاز.
+ملفات `src/core` هي المرجع الحالي للمحرك، و`nmk-arabic/translations_ar.json` مصدر الترجمات. الجدول والخطوط المولدة موجودة في المستودع لتسهيل البناء.
 
-| الملف | الوظيفة |
+| الملف | الوظيفة والحالة |
 |---|---|
-| `gen_translations.py` | يولّد `src/core/arabic_tr.h` من `translations_ar.json` |
-| `gen_font.py` | يولّد الخطين `arabic_font_S.inc` (14px) و `arabic_font_B.inc` (20px) من خط IBM Plex Sans Arabic |
-| `find_untranslated.py` | يطلع قائمة بالنصوص اللي لسا ما لها ترجمة |
-| `apply_to_upstream.py` | يطبّق تعديلات التعريب على نسخة Bruce أصلية جديدة (للتحديث مع Bruce) |
-| `render_test.cpp` | يرسم نصوص عربية على الكمبيوتر للتأكد من التشكيل والاتجاه قبل الفلش |
+| `gen_translations.py` | يولّد `src/core/arabic_tr.h`، ويتحقق من حدود المفاتيح وتصادم بصماتها |
+| `gen_font.py` | يولّد خطي 14px و20px من IBM Plex Sans Arabic؛ يحتاج Pillow |
+| `find_untranslated.py` | يقترح نصوصًا للمراجعة بالبحث عن أنماط محددة؛ ليس اختبار تغطية شاملًا |
+| `render_test.cpp` | عينة رسم محلية للنص العربي؛ ليست صورة من الجهاز أو مجموعة اختبارات قبول |
+| `apply_to_upstream.py` | **معطل عمدًا**؛ رقعة 1.17 تعيد واجهات ومخازن قديمة، ولا تصلح لنقل الإصلاحات الحالية |
 
 ## إضافة ترجمة
-1. عدّل `nmk-arabic/translations_ar.json` (المفتاح = النص الإنجليزي حرفياً كما في الكود).
-2. `python3 nmk-arabic/tools/gen_translations.py`
-3. ابنِ: `pio run -e lilygo-t-embed-cc1101`
+
+نفّذ الأوامر التالية من جذر المشروع، باستخدام بيئة Python الموضحة في [تعليمات البناء](../../docs/BUILDING.md):
+
+1. عدّل `nmk-arabic/translations_ar.json`. المفتاح هو النص الأصلي حرفيًا؛ لا تغيّر أسماء الملفات أو بايتات البروتوكولات لتترجم عرضها.
+2. ولّد الجدول:
+
+   ```sh
+   python nmk-arabic/tools/gen_translations.py
+   ```
+
+3. راجع الفرق وابنِ `lilygo-t-embed-cc1101`. افحص النص على الجهاز، بما فيه القص والتمرير والأرقام والرجوع من الشاشة.
+
+يوجد 2773 مفتاحًا في قاموس repair3، و2765 مدخلًا في الجدول؛ تستثني الأداة المفتاح الذي يطابق النص المترجم. إضافة مفاتيح لا تعني تلقائيًا أن جميع مواضع الرسم تمر بمحرك الترجمة.
+
+## البحث عن نصوص تحتاج مراجعة
+
+```sh
+python nmk-arabic/tools/find_untranslated.py
+```
+
+النتيجة قائمة مرشحين، وتحتوي أسماء تقنية مقصودة. تستثني الأداة بعض المسارات وتبحث عن أنماط محددة في C++؛ قد تفوت النصوص المركبة والمكتبات والسكربتات. ملف [UNTRANSLATED.md](../UNTRANSLATED.md) أرشيف v5، ولا يُعد نتيجة حالية لهذا الأمر.
 
 ## توليد الخط
-```bash
-pip install pillow
-python3 nmk-arabic/tools/gen_font.py 14 18 S
-python3 nmk-arabic/tools/gen_font.py 20 26 B
+
+لا يلزم توليد الخط عند تعديل الترجمة فقط. عند تغيير الخط أو أبعاده:
+
+```sh
+python -m pip install Pillow
+python nmk-arabic/tools/gen_font.py 14 18 S
+python nmk-arabic/tools/gen_font.py 20 26 B
 ```
 
-## اختبار الرسم على الكمبيوتر
-```bash
-cd src/core
-g++ -O2 -I. -o /tmp/rt ../../nmk-arabic/tools/render_test.cpp arabic.cpp
-printf '%s\n' "الإعدادات" "التردد: 433.92 MHz" | /tmp/rt /tmp/out.pgm
+راجع فروق الملفات المولدة وأبعاد السطور ثم أعد البناء والفحص البصري. احتفظ بترخيص [SIL OFL](../fonts/OFL.txt) عند توزيع الخط أو مشتقاته.
+
+## عينة رسم محلية
+
+مثال Linux/macOS باستخدام مترجم C++ محلي، من جذر المشروع:
+
+```sh
+g++ -O2 -Isrc/core -o /tmp/nmk-arabic-render nmk-arabic/tools/render_test.cpp src/core/arabic.cpp
+printf '%s\n' 'الإعدادات' 'التردد: 433.92 MHz' | /tmp/nmk-arabic-render /tmp/nmk-arabic.pgm
 ```
+
+الناتج صورة PGM للمحرك، وليس محاكاة كاملة لواجهة الجهاز. ملخص التحقق التاريخي وحدوده في [VALIDATION.md](../../docs/VALIDATION.md)؛ أدوات الاختبار المحلية التاريخية ليست ضمن هذه العينة.

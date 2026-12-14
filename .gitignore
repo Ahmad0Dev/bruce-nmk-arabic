@@ -25,3 +25,30 @@ lib/mquickjs_headers/mqjs_stdlib_generator.exe
 .idea
 .ai
 __pycache__/
+
+# Local build environments and release packages (keep vendor assets trackable).
+/.venv/
+/venv/
+/dist/
+/build/
+/artifacts/
+/release/
+/releases/
+/*.elf
+/*.map
+/*.log
+
+# Private device exports, captures, backups and local credentials.
+/backups/
+/device-evidence/
+/captures/
+/.env
+/.env.*
+!/.env.example
+!/.env.sample
+/config.local.*
+/wireguard.conf
+/*.pem
+/*.key
+/*.pcap
+/*.pcapng

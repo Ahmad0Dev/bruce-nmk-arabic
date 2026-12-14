@@ -313,13 +313,16 @@ RemoteMenuScope::RemoteMenuScope(
 
 RemoteMenuScope::~RemoteMenuScope() {
     suspend();
-    delete _state;
 }
 
 void RemoteMenuScope::suspend() {
     RemoteMenuLock lock;
     if (activeRemoteMenu == _state) activeRemoteMenu = nullptr;
-    if (_state) _state->requested = -1;
+    // No caller resumes a suspended scope. Holding its label vector until the
+    // parent callback returns can pin internal RAM throughout a nested tool.
+    // Readers use this same lock, so detach and destroy only after they finish.
+    delete _state;
+    _state = nullptr;
 }
 
 void RemoteMenuScope::updateIndex(int index) {
